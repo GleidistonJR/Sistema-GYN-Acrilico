@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Search, Plus, UserRound, MessageCircle, Tags, Settings2, X, ChevronLeft, ChevronRight, SlidersHorizontal, MoreVertical, GripVertical, Pin, PinOff } from 'lucide-react';
+import { Search, Plus, UserRound, MessageCircle, Tags, Settings2, X, ChevronLeft, ChevronRight, ChevronDown, MoreVertical, GripVertical, Pin, PinOff } from 'lucide-react';
 import Formulario from './Formulario';
 import GerenciarEtiquetas from './GerenciarEtiquetas';
 import EtiquetasCliente from './EtiquetasCliente';
@@ -17,6 +17,7 @@ type Cliente = { id: string; nome: string; telefone: string | null; responsavelI
 type Etiqueta = { id: string; nome: string };
 type Detalhes = { cliente: Omit<Cliente, 'naoLida'>; etiquetas: Etiqueta[]; selecionadas: string[]; operadores: { id: string; nome: string }[] };
 const campo = 'mt-1 block w-full rounded-lg border border-line-strong bg-surface p-2.5 text-sm text-foreground';
+const opcaoFiltro = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface-muted';
 
 function Dialogo({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -27,8 +28,9 @@ function Dialogo({ titulo, fechar, children }: { titulo: string; fechar: () => v
   </dialog>;
 }
 
-export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciais, filaInicial, clienteInicial, etiquetaInicial }: {
-  usuario: { id: string; role: string; apelido?: string }; etiquetas: Etiqueta[]; filaInicial: string; clienteInicial?: string; etiquetaInicial?: string;
+export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciais, responsaveis, filaInicial, clienteInicial, etiquetaInicial, responsavelInicial }: {
+  usuario: { id: string; role: string; apelido?: string }; etiquetas: Etiqueta[]; responsaveis: { id: string; nome: string }[];
+  filaInicial: string; clienteInicial?: string; etiquetaInicial?: string; responsavelInicial?: string;
 }) {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [etiquetas, setEtiquetas] = useState(etiquetasIniciais);
@@ -37,7 +39,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const [fila, setFila] = useState(filaInicial);
   const [busca, setBusca] = useState('');
   const [etiqueta, setEtiqueta] = useState(etiquetaInicial ?? '');
-  const [filtros, setFiltros] = useState(Boolean(etiquetaInicial));
+  const [responsavel, setResponsavel] = useState(responsavelInicial ?? '');
   const [pagina, setPagina] = useState(1);
   const [mais, setMais] = useState(false);
   const [carregando, setCarregando] = useState(true);
@@ -59,6 +61,13 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const busy = useRef<string | null>(null);
   const pending = useRef(false);
   const selectedId = selecionado?.id;
+  const carteiras = [
+    { id: 'meus', nome: 'Meus clientes' },
+    { id: 'todos', nome: 'Todos os clientes' },
+  ];
+  const resumoCarteira = responsaveis.find(pessoa => pessoa.id === responsavel)?.nome
+    ?? carteiras.find(carteira => carteira.id === fila)?.nome;
+  const resumoEtiqueta = etiquetas.find(item => item.id === etiqueta)?.nome;
 
   useEffect(() => {
     const drag = (event: DragEvent) => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); };
@@ -107,6 +116,17 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     window.dispatchEvent(new Event('atendimento:atualizar'));
   }
   const marcarLida = useCallback((id: string) => setClientes(atuais => atuais.map(c => c.id === id ? { ...c, naoLida: false } : c)), []);
+  function mudarCarteira(novaFila: string, novoResponsavel = '') {
+    setFila(novaFila);
+    setResponsavel(novoResponsavel);
+    setPagina(1);
+    const url = new URL(window.location.href);
+    url.searchParams.set('fila', novaFila);
+    if (novoResponsavel) url.searchParams.set('responsavel', novoResponsavel);
+    else url.searchParams.delete('responsavel');
+    window.history.replaceState(null, '', url);
+  }
+
   const mudarEtiqueta = useCallback((id: string) => {
     setEtiqueta(id);
     setPagina(1);
@@ -117,14 +137,14 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   }, []);
 
   const carregar = useCallback(async () => {
-    const key = JSON.stringify([fila, busca, etiqueta, pagina]);
+    const key = JSON.stringify([fila, responsavel, busca, etiqueta, pagina]);
     if (busy.current === key) { pending.current = true; return; }
     busy.current = key;
     const version = ++requestId.current;
     abort.current?.abort();
     const controller = new AbortController(); abort.current = controller;
     try {
-      const params = new URLSearchParams({ fila, busca, etiqueta, pagina: String(pagina) });
+      const params = new URLSearchParams({ fila, responsavel, busca, etiqueta, pagina: String(pagina) });
       const response = await fetch('/api/atendimento/clientes?' + params, { cache: 'no-store', signal: controller.signal });
       const data = await response.json();
       if (!response.ok) { if (response.status === 401) { setClientes([]); setSelecionado(null); } throw new Error(data.erro || 'Não foi possível carregar os clientes.'); }
@@ -155,7 +175,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
       }
     } catch (error) { if (!controller.signal.aborted) setErro(error instanceof Error ? error.message : 'Falha na atualização.'); }
     finally { if (version === requestId.current) { busy.current = null; setCarregando(false); if (pending.current) { pending.current = false; void carregar(); } } }
-  }, [fila, busca, etiqueta, pagina, escolher, selectedId, mudarEtiqueta]);
+  }, [fila, responsavel, busca, etiqueta, pagina, escolher, selectedId, mudarEtiqueta]);
 
   async function organizarFixados(id: string, acao: 'fixar' | 'desafixar' | 'antes' | 'depois', alvo?: string) {
     if (fixacaoEmCurso.current) return;
@@ -241,14 +261,41 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
       <div className="space-y-3 px-4 pb-4">
         <button onClick={() => setModal('apelido')} aria-label="Meu apelido" className="max-w-full truncate text-left text-xs text-success-ink hover:underline">Meu apelido: {usuario.apelido || 'Atendimento'}</button>
         <label className="flex items-center gap-3 rounded-lg bg-surface px-3 py-2.5 text-muted"><Search size={17} /><input aria-label="Buscar cliente" value={busca} onChange={e => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar nome ou telefone" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted" /></label>
-        <div className="flex items-center gap-2">
-          <select aria-label="Carteira de clientes" value={fila} onChange={e => { setFila(e.target.value); setPagina(1); const url = new URL(window.location.href); url.searchParams.set('fila', e.target.value); window.history.replaceState(null, '', url); }} className="min-w-0 flex-1 cursor-pointer rounded-lg border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-emerald-500">
-            <option value="meus">Meus clientes</option><option value="todos">Todos os clientes</option>
-          </select>
-          <button onClick={() => setFiltros(!filtros)} aria-label="Filtrar por etiqueta" aria-expanded={filtros} className={`rounded-lg p-2.5 ${etiqueta ? 'bg-success-soft text-success-ink' : 'bg-surface text-muted'}`}><SlidersHorizontal size={18} /></button>
-        </div>
-        {filtros && <select aria-label="Etiqueta" value={etiqueta} onChange={e => mudarEtiqueta(e.target.value)}
-          className="w-full rounded-lg bg-surface p-2 text-sm"><option value="">Todas as etiquetas</option>{etiquetas.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}</select>}
+        <details className="group relative" onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={event => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }}>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus-visible:outline-emerald-500 [&::-webkit-details-marker]:hidden">
+            <span className="truncate"><span className="sr-only">Filtros: </span>{[resumoCarteira, resumoEtiqueta].filter(Boolean).join(' · ')}</span>
+            <ChevronDown size={16} className="shrink-0 text-muted group-open:rotate-180" />
+          </summary>
+          <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-[min(22rem,50dvh)] space-y-3 overflow-y-auto rounded-lg border border-line bg-surface p-2 text-sm shadow-lg">
+            <fieldset>
+              <legend className="px-2 text-xs font-semibold text-muted">Carteira</legend>
+              {carteiras.map(carteira => <label key={carteira.id} className={opcaoFiltro}>
+                <input type="radio" name="carteira-clientes" checked={!responsavel && fila === carteira.id} onChange={() => mudarCarteira(carteira.id)} className="accent-emerald-600" />
+                {carteira.nome}
+              </label>)}
+            </fieldset>
+            {responsaveis.length > 0 && <fieldset>
+              <legend className="px-2 text-xs font-semibold text-muted">Responsável</legend>
+              {responsaveis.map(pessoa => <label key={pessoa.id} className={opcaoFiltro}>
+                <input type="radio" name="carteira-clientes" checked={responsavel === pessoa.id} onChange={() => mudarCarteira('todos', pessoa.id)} className="accent-emerald-600" />
+                {pessoa.nome}
+              </label>)}
+            </fieldset>}
+            <fieldset>
+              <legend className="px-2 text-xs font-semibold text-muted">Etiquetas</legend>
+              {[{ id: '', nome: 'Todas as etiquetas' }, ...etiquetas].map(item => <label key={item.id} className={opcaoFiltro}>
+                <input type="radio" name="etiqueta-clientes" checked={etiqueta === item.id} onChange={() => mudarEtiqueta(item.id)} className="accent-emerald-600" />
+                {item.nome}
+              </label>)}
+            </fieldset>
+          </div>
+        </details>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:var(--line-strong)_transparent]">
         {erro && <p role="alert" className="px-5 py-3 text-xs text-warning-ink">{erro}</p>}

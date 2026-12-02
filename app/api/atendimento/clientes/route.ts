@@ -12,9 +12,11 @@ export async function GET(request: Request) {
   const etiqueta = (params.get('etiqueta') || '').slice(0, 100);
   const pagina = Math.max(1, Math.min(10000, Math.floor(Number(params.get('pagina')) || 1)));
   const fila = params.get('fila') || 'meus';
+  const responsavel = fila === 'todos' ? (params.get('responsavel') || '').slice(0, 100) : '';
   const meus = fila === 'meus';
   const fixacao = meus ? Prisma.sql`array_position(operador."clientesFixados", c.id)` : Prisma.sql`NULL::int`;
   const scope = fila === 'fila' ? Prisma.sql`c."responsavelId" IS NULL`
+    : responsavel ? Prisma.sql`c."responsavelId" = ${responsavel}`
     : fila === 'todos' ? Prisma.sql`TRUE` : Prisma.sql`c."responsavelId" = ${usuario.id}`;
   const pattern = '%' + busca.replace(/[\\%_]/g, '\\$&') + '%';
   const telefoneBusca = /^[\d\s+().-]+$/.test(busca) ? busca.replace(/\D/g, '') : '';
