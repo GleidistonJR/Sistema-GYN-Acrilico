@@ -69,7 +69,6 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     { id: 'meus', nome: 'Meus clientes' },
     { id: 'todos', nome: 'Todos os clientes' },
   ];
-  const podeOrganizarFixados = carteirasAtivas.length === 1 && carteirasAtivas[0] === 'meus';
   const resumoFiltros = [...carteiras, ...responsaveis].filter(item => carteirasAtivas.includes(item.id))
     .concat(etiquetas.filter(item => etiquetasAtivas.includes(item.id))).map(item => item.nome).join(' + ');
 
@@ -125,7 +124,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
       throw new Error(resultado.mensagem);
     }
     const atribuido = { ...cliente, responsavelId: destino?.id ?? (acao === 'assumir' ? usuario.id : null), responsavelNome: destino?.nome ?? (acao === 'assumir' ? usuario.apelido || 'Você' : null) };
-    setClientes(atuais => (acao === 'desatribuir' && podeOrganizarFixados && !etiquetasAtivas.length ? atuais.filter(c => c.id !== cliente.id) : atuais).map(c => c.id === cliente.id ? { ...c, responsavelId: atribuido.responsavelId, responsavelNome: atribuido.responsavelNome } : c));
+    setClientes(atuais => atuais.map(c => c.id === cliente.id ? { ...c, responsavelId: atribuido.responsavelId, responsavelNome: atribuido.responsavelNome } : c));
     setSelecionado(atual => atual?.id === cliente.id ? { ...atual, responsavelId: atribuido.responsavelId, responsavelNome: atribuido.responsavelNome } : atual);
     window.dispatchEvent(new Event('atendimento:atualizar'));
   }
@@ -157,7 +156,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     abort.current?.abort();
     const controller = new AbortController(); abort.current = controller;
     try {
-      const params = new URLSearchParams({ busca, pagina: String(pagina) });
+      const params = new URLSearchParams({ busca, pagina: String(pagina), fixados: '1' });
       for (const id of carteirasAtivas.length ? carteirasAtivas : ['']) params.append('carteira', id);
       for (const id of etiquetasAtivas) params.append('etiqueta', id);
       const response = await fetch('/api/atendimento/clientes?' + params, { cache: 'no-store', signal: controller.signal });
@@ -203,8 +202,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, acao, alvo }),
       });
       if (!resposta.ok) throw new Error((await resposta.json()).erro || 'Não foi possível salvar a posição.');
-      if (acao === 'fixar' && pagina > 1) setPagina(1);
-      else await carregar();
+      window.dispatchEvent(new Event('atendimento:atualizar'));
     } catch (falha) { setErro(falha instanceof Error ? falha.message : 'Não foi possível salvar a posição.'); }
     finally { fixacaoEmCurso.current = false; setSalvandoFixacao(false); }
   }
@@ -317,7 +315,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
         {!carregando && !clientes.length && <p className="p-8 text-center text-sm text-muted">Nenhum cliente nesta lista.</p>}
         {clientes.map(c => <div key={c.id}
           onDragOver={evento => {
-            if (!podeOrganizarFixados || c.responsavelId !== usuario.id || !arrastado || arrastado === c.id || salvandoFixacao) return;
+            if (!arrastado || arrastado === c.id || salvandoFixacao) return;
             evento.preventDefault();
             evento.dataTransfer.dropEffect = 'move';
             const caixa = evento.currentTarget.getBoundingClientRect();
@@ -325,7 +323,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
             setDestinoArrasto(atual => atual?.id === c.id && atual.lado === lado ? atual : { id: c.id, lado });
           }}
           onDrop={evento => {
-            if (!podeOrganizarFixados || c.responsavelId !== usuario.id || !arrastado || destinoArrasto?.id !== c.id) return;
+            if (!arrastado || destinoArrasto?.id !== c.id) return;
             evento.preventDefault();
             void organizarFixados(arrastado, destinoArrasto.lado, c.id);
             setArrastado(null); setDestinoArrasto(null);
@@ -333,21 +331,21 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
           className={`relative ${selecionado?.id === c.id ? 'bg-surface-muted' : 'hover:bg-surface'} ${arrastado === c.id ? 'opacity-60' : ''}`}>
           {destinoArrasto?.id === c.id && <div className={`pointer-events-none absolute inset-x-2 z-10 h-0.5 bg-success-ink ${destinoArrasto.lado === 'antes' ? 'top-0' : 'bottom-0'}`} />}
           <div className="flex items-center">
-          {podeOrganizarFixados && c.responsavelId === usuario.id && <span draggable={!salvandoFixacao} title="Arraste para fixar ou reordenar"
+          <span draggable={!salvandoFixacao} title="Arraste para fixar ou reordenar"
             onDragStart={evento => {
               evento.dataTransfer.effectAllowed = 'move';
               evento.dataTransfer.setData('text/plain', c.id);
               setArrastado(c.id); setMenuConversa(null);
             }}
             onDragEnd={() => { setArrastado(null); setDestinoArrasto(null); }}
-            className="ml-1 cursor-grab select-none p-1 text-muted hover:text-success-ink active:cursor-grabbing"><GripVertical size={15} aria-hidden="true" /></span>}
+            className="ml-1 cursor-grab select-none p-1 text-muted hover:text-success-ink active:cursor-grabbing"><GripVertical size={15} aria-hidden="true" /></span>
           <button data-cliente-id={c.id} onClick={() => { setMenuConversa(null); escolher(c); }} aria-label={`Conversar com ${c.nome}${c.naoLida ? ', mensagens não lidas' : ''}`} aria-current={selecionado?.id === c.id ? 'true' : undefined}
           className="flex min-w-0 flex-1 items-center gap-3 px-4 py-4 text-left focus-visible:outline-2 focus-visible:outline-emerald-400">
           <AvatarContato nome={c.nome} url={fotos[c.id]} />
           <span className="min-w-0 flex-1"><span className={`block truncate text-[15px] text-foreground ${c.naoLida ? 'font-semibold' : ''}`}>{c.nome}</span><span className="mt-1 block truncate text-xs text-muted">{c.telefone ? exibirTelefone(c.telefone) : 'Contato do WhatsApp'}</span></span>
           {c.responsavelId && <span role="img" title={`Responsável: ${c.responsavelNome || 'Atribuído'}`} aria-label={`Responsável: ${c.responsavelNome || 'Atribuído'}`} className={`shrink-0 ${c.responsavelId === usuario.id ? 'text-success-ink' : 'text-danger-ink'}`}><UserRound size={17} /></span>}
           {c.naoLida && <span role="img" aria-label="Mensagens não lidas" className="size-2.5 shrink-0 rounded-full bg-success-ink" />}
-          {c.fixado && podeOrganizarFixados && c.responsavelId === usuario.id && <span role="img" title="Conversa fixada" aria-label="Conversa fixada" className="shrink-0 text-success-ink"><Pin size={15} /></span>}
+          {c.fixado && <span role="img" title="Conversa fixada" aria-label="Conversa fixada" className="shrink-0 text-success-ink"><Pin size={15} /></span>}
           </button>
           <button type="button" aria-label={`Opções da conversa com ${c.nome}`}
             aria-expanded={menuConversa === c.id} onClick={() => setMenuConversa(atual => atual === c.id ? null : c.id)}
@@ -356,11 +354,11 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
           </button>
           </div>
           {menuConversa === c.id && <div className="flex flex-wrap justify-end gap-2 px-3 pb-2">
-            {podeOrganizarFixados && c.responsavelId === usuario.id && <button type="button" disabled={salvandoFixacao}
+            <button type="button" disabled={salvandoFixacao}
               onClick={() => void organizarFixados(c.id, c.fixado ? 'desafixar' : 'fixar')}
               className="flex items-center gap-2 rounded-md bg-surface px-3 py-2 text-sm text-success-ink hover:bg-foreground/10">
               {c.fixado ? <PinOff size={16} /> : <Pin size={16} />}{c.fixado ? 'Desafixar conversa' : 'Fixar conversa'}
-            </button>}
+            </button>
             <button type="button" onClick={() => abrirDetalhes(c.id)}
               className="rounded-md bg-surface px-3 py-2 text-sm text-primary-ink hover:bg-foreground/10">
               Organizar cliente

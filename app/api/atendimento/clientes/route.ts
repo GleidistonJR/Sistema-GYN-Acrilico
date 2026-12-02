@@ -16,8 +16,10 @@ export async function GET(request: Request) {
   const cumulativo = params.has('carteira');
   const carteiras = params.getAll('carteira').filter(id => id && id.length <= 100);
   const etiquetasSelecionadas = params.getAll('etiqueta').filter(id => id && id.length <= 100);
-  const meus = cumulativo ? carteiras.length === 1 && carteiras[0] === 'meus' : fila === 'meus';
-  const fixacao = meus ? Prisma.sql`array_position(operador."clientesFixados", c.id)` : Prisma.sql`NULL::int`;
+  const exibirFixadosSempre = params.get('fixados') === '1';
+  const ordenarFixadosNaCarteira = !exibirFixadosSempre
+    && (cumulativo ? carteiras.length === 1 && carteiras[0] === 'meus' : fila === 'meus');
+  const posicao = Prisma.sql`array_position((SELECT "clientesFixados" FROM "User" WHERE id = ${usuario.id}), c.id)`;
   const scopeLegado = fila === 'fila' ? Prisma.sql`c."responsavelId" IS NULL`
     : responsavel ? Prisma.sql`c."responsavelId" = ${responsavel}`
     : fila === 'todos' ? Prisma.sql`TRUE` : Prisma.sql`c."responsavelId" = ${usuario.id}`;
@@ -34,22 +36,44 @@ export async function GET(request: Request) {
   const scope = !cumulativo ? Prisma.sql`${scopeLegado} ${tag}`
     : carteiras.includes('todos') ? Prisma.sql`TRUE`
     : origens.length ? Prisma.sql`(${Prisma.join(origens, ' OR ')})` : Prisma.sql`FALSE`;
+  const visivel = Prisma.sql`(c."conversaExcluidaEm" IS NULL OR c."ultimaMensagemEm" IS NOT NULL)`;
   const [clientes, etiquetas] = await Promise.all([
     prisma.$queryRaw<Array<{ id: string; nome: string; telefone: string | null; responsavelId: string | null; naoLida: boolean; responsavelNome: string | null; fixado: boolean }>>(Prisma.sql`
+    WITH fixados AS (
+      ${exibirFixadosSempre ? Prisma.sql`
+        SELECT c.id, ${posicao} AS ordem
+        FROM "Cliente" c
+        WHERE ${visivel} AND c.id IN (
+          SELECT unnest("clientesFixados") FROM "User" WHERE id = ${usuario.id}
+        )
+      ` : Prisma.sql`SELECT NULL::text AS id, NULL::int AS ordem WHERE FALSE`}
+    ), pagina AS (
+      SELECT c.id, ${ordenarFixadosNaCarteira ? posicao : Prisma.sql`NULL::int`} AS ordem
+      FROM "Cliente" c
+      WHERE ${visivel} AND ${scope} ${search}
+        AND NOT EXISTS (SELECT 1 FROM fixados f WHERE f.id = c.id)
+      ORDER BY ordem ASC NULLS LAST, c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id
+      LIMIT 51 OFFSET ${(pagina - 1) * 50}
+    ), lista AS (
+      SELECT id, ordem FROM fixados
+      UNION ALL
+      SELECT id, ordem FROM pagina
+    )
     SELECT c.id, c.nome, c.telefone, c."responsavelId",
-      (${fixacao}) IS NOT NULL AS fixado,
+      lista.ordem IS NOT NULL AS fixado,
       COALESCE(NULLIF(u.apelido, ''), co.nome, CASE WHEN u.role = 'RECEPCAO' THEN 'Recepção' END, u.email) AS "responsavelNome",
       (c."versaoEntrada" > GREATEST(COALESCE(l.versao, 0), c."versaoEntradaExcluida")) AS "naoLida"
-    FROM "Cliente" c LEFT JOIN "LeituraConversa" l ON l."clienteId" = c.id AND l."userId" = ${usuario.id}
+    FROM lista JOIN "Cliente" c ON c.id = lista.id
+    LEFT JOIN "LeituraConversa" l ON l."clienteId" = c.id AND l."userId" = ${usuario.id}
     LEFT JOIN "User" u ON u.id = c."responsavelId"
     LEFT JOIN "Colaborador" co ON co."userId" = u.id
-    ${meus ? Prisma.sql`JOIN "User" operador ON operador.id = ${usuario.id}` : Prisma.empty}
-    WHERE (c."conversaExcluidaEm" IS NULL OR c."ultimaMensagemEm" IS NOT NULL) AND ${scope} ${search}
-    ORDER BY ${meus ? Prisma.sql`${fixacao} ASC NULLS LAST,` : Prisma.empty} c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id LIMIT 51 OFFSET ${(pagina - 1) * 50}
+    ORDER BY lista.ordem ASC NULLS LAST, c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id
     `),
     prisma.etiqueta.findMany({ orderBy: { nome: 'asc' }, select: { id: true, nome: true } }),
   ]);
-  return Response.json({ clientes: clientes.slice(0, 50), temMais: clientes.length > 50, etiquetas }, { headers: privado });
+  const quantidadeFixados = exibirFixadosSempre ? clientes.filter(cliente => cliente.fixado).length : 0;
+  const limite = quantidadeFixados + 50;
+  return Response.json({ clientes: clientes.slice(0, limite), temMais: clientes.length > limite, etiquetas }, { headers: privado });
 }
 
 export async function PATCH(request: Request) {
@@ -69,11 +93,14 @@ export async function PATCH(request: Request) {
   const salvo = await prisma.$transaction(async tx => {
     const [operador] = await tx.$queryRaw<Array<{ clientesFixados: string[] }>>`
       SELECT "clientesFixados" FROM "User" WHERE id = ${usuario.id} FOR UPDATE`;
-    const carteira = await tx.cliente.findMany({
-      where: { responsavelId: usuario.id, id: { in: [id, ...((acao === 'antes' || acao === 'depois') ? [alvo] : [])] } },
-      select: { id: true },
-    });
-    if (!operador || !carteira.some(c => c.id === id) || ((acao === 'antes' || acao === 'depois') && !carteira.some(c => c.id === alvo))) return false;
+    if (!operador) return false;
+    if (acao !== 'desafixar') {
+      const ids = acao === 'antes' || acao === 'depois' ? [id, alvo] : [id];
+      const total = await tx.cliente.count({
+        where: { id: { in: ids }, OR: [{ conversaExcluidaEm: null }, { ultimaMensagemEm: { not: null } }] },
+      });
+      if (total !== ids.length) return false;
+    }
     const fixados = operador.clientesFixados.filter(clienteId => clienteId !== id);
     if (acao === 'fixar') fixados.unshift(id);
     if (acao === 'antes' || acao === 'depois') {
@@ -83,5 +110,5 @@ export async function PATCH(request: Request) {
     await tx.user.update({ where: { id: usuario.id }, data: { clientesFixados: fixados } });
     return true;
   });
-  return salvo ? json({ ok: true }) : json({ erro: 'Este cliente não faz parte da sua carteira.' }, 404);
+  return salvo ? json({ ok: true }) : json({ erro: 'Conversa indisponível.' }, 404);
 }
