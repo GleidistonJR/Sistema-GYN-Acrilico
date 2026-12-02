@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronDown, Download, Forward, UserPlus, UserMinus, Paperclip, Send, RefreshCw, MoreVertical, Reply, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Download, Forward, UserPlus, UserMinus, Paperclip, Send, RefreshCw, MoreVertical, Reply, Trash2, Tags, X } from 'lucide-react';
 import BaixarAnexo from '../../../BaixarAnexo';
 import AvatarContato from '../../AvatarContato';
+import EtiquetasCliente from '../../EtiquetasCliente';
+import Formulario from '../../Formulario';
 import { exibirTelefone } from '@/lib/atendimento/regras';
 import GravarAudio from './GravarAudio';
 import AnexoMensagem from './AnexoMensagem';
@@ -12,6 +14,8 @@ import EncaminharMensagem from './EncaminharMensagem';
 import { transferirAnexo } from './transferirAnexo';
 
 const LIMITE_TEXTO = 6000;
+const menuCabecalho = 'absolute top-full z-20 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-surface p-3 shadow-lg';
+type Operador = { id: string; nome: string };
 
 type Mensagem = { id: string; texto: string; tipo: string; direcao: string; status: string; erro: string | null; enviadoEm: string;
   externaId: string | null; autorId: string | null; citacao: { externaId: string | null; texto: string; tipo: string; direcao: string | null } | null;
@@ -26,12 +30,13 @@ function TextoMensagem({ texto }: { texto: string }) {
   return assinatura ? <><strong>{assinatura[1]}</strong>{texto.length > assinatura[0].length && <><br />{texto.slice(assinatura[0].length)}</>}</> : <>{texto}</>;
 }
 
-export default function Conversa({ cliente, fotoUrl, usuario, onVoltar, onDetalhes, onLida, onAssumir, onDesatribuir }: {
-  cliente: { id: string; nome: string; telefone: string | null };
+export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVoltar, onDetalhes, onLida, onAtribuir, onRenomear }: {
+  cliente: { id: string; nome: string; telefone: string | null; responsavelId: string | null };
   fotoUrl?: string | null;
   usuario: { id: string; role: string };
-  onAssumir?: () => Promise<void>;
-  onDesatribuir?: () => Promise<void>;
+  operadores: Operador[];
+  onAtribuir: (acao: 'assumir' | 'desatribuir' | 'transferir', destino?: Operador) => Promise<void>;
+  onRenomear: (nome: string) => void;
   onVoltar: () => void; onDetalhes: () => void; onLida: (id: string) => void;
 }) {
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
@@ -41,6 +46,13 @@ export default function Conversa({ cliente, fotoUrl, usuario, onVoltar, onDetalh
   const [texto, setTexto] = useState('');
   const [assumindo, setAssumindo] = useState(false);
   const assumindoRef = useRef(false);
+  const cabecalho = useRef<HTMLElement>(null);
+  const gatilhoMenu = useRef<HTMLButtonElement>(null);
+  const buscaEtiquetas = useRef<AbortController | null>(null);
+  const [menuCliente, setMenuCliente] = useState<'nome' | 'etiquetas' | 'responsavel' | null>(null);
+  const [dadosEtiquetas, setDadosEtiquetas] = useState<{ etiquetas: Operador[]; selecionadas: string[] } | null>(null);
+  const [erroEtiquetas, setErroEtiquetas] = useState('');
+  const meuCliente = cliente.responsavelId === usuario.id;
   const anexoEnviado = useRef<{ arquivo: File; token: string } | null>(null);
   const [progressoAnexo, setProgressoAnexo] = useState('');
   const [responder, setResponder] = useState<Mensagem | null>(null);
@@ -358,26 +370,140 @@ export default function Conversa({ cliente, fotoUrl, usuario, onVoltar, onDetalh
     anexarArquivos(Array.from(event.dataTransfer.files));
   }
 
+  useEffect(() => {
+    if (!menuCliente) return;
+    function fecharFora(event: PointerEvent) {
+      if (event.target instanceof Node && !cabecalho.current?.contains(event.target)) setMenuCliente(null);
+    }
+    document.addEventListener('pointerdown', fecharFora);
+    return () => document.removeEventListener('pointerdown', fecharFora);
+  }, [menuCliente]);
+  useEffect(() => () => buscaEtiquetas.current?.abort(), []);
+
+  function fecharMenuCliente() {
+    setMenuCliente(null);
+    gatilhoMenu.current?.focus();
+  }
+
+  function abrirMenuCliente(menu: NonNullable<typeof menuCliente>, botao: HTMLButtonElement) {
+    gatilhoMenu.current = botao;
+    setMenuCliente(menu);
+  }
+
+  async function abrirEtiquetas(botao: HTMLButtonElement) {
+    if (menuCliente === 'etiquetas') {
+      fecharMenuCliente();
+      return;
+    }
+    abrirMenuCliente('etiquetas', botao);
+    buscaEtiquetas.current?.abort();
+    const controller = new AbortController();
+    buscaEtiquetas.current = controller;
+    setDadosEtiquetas(null);
+    setErroEtiquetas('');
+    try {
+      const resposta = await fetch(`/api/atendimento/${encodeURIComponent(cliente.id)}/detalhes`, { cache: 'no-store', signal: controller.signal });
+      if (!resposta.ok) throw new Error('Não foi possível carregar as etiquetas.');
+      const { etiquetas, selecionadas } = await resposta.json();
+      if (!controller.signal.aborted) setDadosEtiquetas({ etiquetas, selecionadas });
+    } catch {
+      if (!controller.signal.aborted) setErroEtiquetas('Não foi possível carregar as etiquetas. Feche e abra o menu para tentar novamente.');
+    }
+  }
+
+  async function atribuirCliente(destino?: Operador) {
+    if (assumindoRef.current) return;
+    assumindoRef.current = true;
+    setAssumindo(true);
+    setErro('');
+    setAviso('');
+    try {
+      await onAtribuir(destino ? 'transferir' : meuCliente ? 'desatribuir' : 'assumir', destino);
+      if (destino) fecharMenuCliente();
+      setAviso(destino ? `Cliente atribuído a ${destino.nome}.` : meuCliente ? 'Cliente sem responsável.' : 'Cliente atribuído a você.');
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Não foi possível alterar o responsável. Tente novamente.');
+    } finally {
+      assumindoRef.current = false;
+      setAssumindo(false);
+    }
+  }
+
   return <section onDragEnter={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); profundidadeDrag.current++; setArrastando(true); } }}
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = enviando || gravando || !podeEnviar || arquivo ? 'none' : 'copy'; } }}
     onDragLeave={e => { if (e.dataTransfer.types.includes('Files')) { profundidadeDrag.current = Math.max(0, profundidadeDrag.current - 1); if (!profundidadeDrag.current) setArrastando(false); } }}
     onDrop={soltarArquivo} className="relative flex h-full min-h-0 flex-1 flex-col bg-chat-canvas text-foreground">
     {arrastando && <div role="status" className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-emerald-400 bg-chat-canvas/95 p-6 text-center"><div><Paperclip size={40} className="mx-auto mb-4 text-success-ink" /><p className="text-lg font-semibold">{enviando || gravando || !podeEnviar || arquivo ? 'Aguarde para enviar um arquivo' : `Solte para anexar na conversa com ${cliente.nome}`}</p><p className="mt-2 text-sm text-muted">Um arquivo por vez · até 90 MB</p></div></div>}
-    <header className="flex h-[72px] shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-3 sm:px-6">
+    <header ref={cabecalho} onKeyDown={event => {
+      if (event.key === 'Escape' && menuCliente) fecharMenuCliente();
+    }} className="relative z-20 flex min-h-[72px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-2 sm:px-6">
       <div className="flex min-w-0 items-center gap-1 sm:gap-3"><button onClick={onVoltar} aria-label="Voltar aos clientes" className="shrink-0 rounded-lg p-2 hover:bg-foreground/5 md:hidden"><ArrowLeft size={20} /></button>
         {fotoUrl ? <button type="button" aria-label={`Ampliar foto de ${cliente.nome}`} onClick={() => {
           setFotoIndisponivel(null); setFotoExpandida(true); dialogoFoto.current?.showModal();
         }} className="shrink-0 cursor-zoom-in rounded-full focus-visible:outline-2 focus-visible:outline-emerald-400">
           <AvatarContato nome={cliente.nome} url={fotoUrl} compacto />
         </button> : <AvatarContato nome={cliente.nome} compacto />}
-        <div className="min-w-0"><h2 className="truncate font-semibold">{cliente.nome}</h2><p className="mt-0.5 truncate text-xs text-muted">{cliente.telefone ? exibirTelefone(cliente.telefone) : 'Contato do WhatsApp'}</p></div></div>
-      <div className="flex shrink-0 items-center gap-1">{(onAssumir || onDesatribuir) && <button type="button" disabled={assumindo} aria-label={onDesatribuir ? "Desatribuir cliente" : "Assumir cliente"} title={onDesatribuir ? "Remover minha responsabilidade por este cliente" : "Atribuir este cliente a mim"} onClick={async () => {
-        if (assumindoRef.current) return;
-        assumindoRef.current = true; setAssumindo(true); setErro('');
-        try { await (onDesatribuir || onAssumir)?.(); setAviso(onDesatribuir ? 'Cliente sem responsável. Ele continua em Todos os clientes.' : 'Cliente atribuído a você. Ele está em Meus clientes.'); }
-        catch (error) { setErro(error instanceof Error ? error.message : 'Não foi possível alterar o responsável. Tente novamente.'); }
-        finally { assumindoRef.current = false; setAssumindo(false); }
-      }} className={`mr-1 flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-white disabled:opacity-50 ${onDesatribuir ? 'bg-primary hover:bg-primary-hover' : 'bg-chat-action hover:bg-emerald-600'}`}>{onDesatribuir ? <UserMinus size={17} /> : <UserPlus size={17} />}<span>{assumindo ? 'Salvando…' : onDesatribuir ? 'Desatribuir' : <>Assumir<span className="hidden lg:inline"> cliente</span></>}</span></button>}<button onClick={sincronizar} disabled={sincronizando} aria-label="Sincronizar histórico" className="rounded-full p-2 text-secondary hover:bg-foreground/5 disabled:opacity-50" title="Buscar histórico recente no WhatsApp"><RefreshCw size={18} className={sincronizando ? 'animate-spin' : ''} /></button><button onClick={onDetalhes} aria-label="Organizar cliente" title="Etiquetas e responsável" className="rounded-full p-2 text-secondary hover:bg-foreground/5"><MoreVertical size={20} /></button></div>
+        <div className="min-w-0">
+          <h2 className="font-semibold">
+            <button type="button" aria-label={`Renomear ${cliente.nome}`} aria-expanded={menuCliente === 'nome'} title="Clique duas vezes para renomear"
+              onDoubleClick={event => abrirMenuCliente('nome', event.currentTarget)}
+              onClick={event => { if (event.detail === 0) abrirMenuCliente('nome', event.currentTarget); }}
+              className="block max-w-full truncate text-left hover:underline">{cliente.nome}</button>
+          </h2>
+          <p className="mt-0.5 truncate text-xs text-muted">{cliente.telefone ? exibirTelefone(cliente.telefone) : 'Contato do WhatsApp'}</p>
+          {menuCliente === 'nome' && <div className={`${menuCabecalho} left-3 sm:left-6`}>
+            <Formulario acao="renomear" clienteId={cliente.id} botao="Salvar" aoCancelar={fecharMenuCliente} aoSalvar={({ nomeSalvo }) => {
+              if (nomeSalvo) onRenomear(nomeSalvo);
+              fecharMenuCliente();
+            }}>
+              <label className="block text-sm">Nome do contato
+                <input name="nome" required maxLength={120} defaultValue={cliente.nome} autoComplete="off"
+                  ref={input => { input?.focus(); }}
+                  className="mt-1 block w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" />
+              </label>
+            </Formulario>
+          </div>}
+        </div>
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <button type="button" aria-label="Etiquetas do cliente" aria-expanded={menuCliente === 'etiquetas'} title="Etiquetas do cliente"
+          onClick={event => void abrirEtiquetas(event.currentTarget)}
+          className="flex items-center gap-1 rounded-lg border border-line p-2 text-secondary hover:bg-surface-muted">
+          <Tags size={17} /><span className="hidden text-xs lg:inline">Etiquetas</span><ChevronDown size={13} />
+        </button>
+        {menuCliente === 'etiquetas' && <div className={`${menuCabecalho} right-3 sm:right-6`}>
+          {erroEtiquetas ? <p role="alert" className="text-sm text-danger-ink">{erroEtiquetas}</p>
+            : dadosEtiquetas ? <EtiquetasCliente clienteId={cliente.id} {...dadosEtiquetas} aoSalvar={(id, marcada) => {
+              setDadosEtiquetas(atual => atual && { ...atual, selecionadas: marcada
+                ? [...new Set([...atual.selecionadas, id])] : atual.selecionadas.filter(etiqueta => etiqueta !== id) });
+            }} /> : <p role="status" className="text-sm text-muted">Carregando etiquetas…</p>}
+        </div>}
+        <div className={`flex items-stretch rounded-lg text-white ${meuCliente ? 'bg-primary' : 'bg-chat-action'}`}>
+          <button type="button" disabled={assumindo} aria-label={meuCliente ? 'Desatribuir cliente' : 'Assumir cliente'}
+            onClick={() => { setMenuCliente(null); void atribuirCliente(); }}
+            className="flex items-center gap-1.5 rounded-l-lg px-2 py-2 text-xs font-semibold hover:bg-black/15 disabled:opacity-50">
+            {meuCliente ? <UserMinus size={17} /> : <UserPlus size={17} />}
+            <span>{assumindo ? 'Salvando…' : meuCliente ? 'Desatribuir' : <>Assumir<span className="hidden lg:inline"> cliente</span></>}</span>
+          </button>
+          <button type="button" disabled={assumindo} aria-label="Atribuir a outro responsável" aria-expanded={menuCliente === 'responsavel'}
+            title="Atribuir a outro responsável" onClick={event => menuCliente === 'responsavel' ? fecharMenuCliente() : abrirMenuCliente('responsavel', event.currentTarget)}
+            className="rounded-r-lg border-l border-white/30 px-2 hover:bg-black/15 disabled:opacity-50"><ChevronDown size={15} /></button>
+        </div>
+        {menuCliente === 'responsavel' && <div className={`${menuCabecalho} right-3 sm:right-6`}>
+          <p className="mb-2 text-sm font-semibold">Atribuir a outro responsável</p>
+          <ul className="max-h-56 overflow-y-auto">
+            {operadores.map(pessoa => <li key={pessoa.id}>
+              <button type="button" disabled={assumindo || pessoa.id === cliente.responsavelId} onClick={() => void atribuirCliente(pessoa)}
+                className="w-full rounded-md px-2 py-2 text-left text-sm hover:bg-surface-muted disabled:text-muted">
+                {pessoa.nome}{pessoa.id === cliente.responsavelId && <span className="block text-xs">Responsável atual</span>}
+              </button>
+            </li>)}
+          </ul>
+          {operadores.length === 0 && <p className="text-sm text-muted">Nenhum outro responsável disponível.</p>}
+        </div>}
+        <button onClick={sincronizar} disabled={sincronizando} aria-label="Sincronizar histórico" className="rounded-full p-2 text-secondary hover:bg-foreground/5 disabled:opacity-50" title="Buscar histórico recente no WhatsApp"><RefreshCw size={18} className={sincronizando ? 'animate-spin' : ''} /></button>
+        <button onClick={onDetalhes} aria-label="Organizar cliente" title="Organizar cliente" className="rounded-full p-2 text-secondary hover:bg-foreground/5"><MoreVertical size={20} /></button>
+      </div>
     </header>
     <dialog ref={dialogoFoto} aria-label={`Foto de ${cliente.nome}`} onClose={() => setFotoExpandida(false)}
       onClick={evento => { if (evento.target === evento.currentTarget) evento.currentTarget.close(); }}

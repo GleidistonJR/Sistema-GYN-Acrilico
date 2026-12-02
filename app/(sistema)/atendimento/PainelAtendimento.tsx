@@ -113,19 +113,25 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     setClienteParaExcluir(null);
     window.dispatchEvent(new Event('atendimento:atualizar'));
   }, [clienteParaExcluir, selectedId, escolher]);
-  async function alterarResponsabilidade(acao: 'assumir' | 'desatribuir') {
+  async function alterarResponsabilidade(acao: 'assumir' | 'desatribuir' | 'transferir', destino?: { id: string; nome: string }) {
     const cliente = selecionado;
     if (!cliente) return;
     const form = new FormData(); form.set('acao', acao); form.set('clienteId', cliente.id);
     form.set('responsavelAtualId', cliente.responsavelId ?? '');
+    if (destino) form.set('responsavelId', destino.id);
     const resultado = await alterarAtendimento({ sucesso: false, mensagem: '' }, form);
     if (!resultado.sucesso) {
       window.dispatchEvent(new Event('atendimento:atualizar'));
       throw new Error(resultado.mensagem);
     }
-    const atribuido = { ...cliente, responsavelId: acao === 'assumir' ? usuario.id : null, responsavelNome: acao === 'assumir' ? usuario.apelido || 'Você' : null };
+    const atribuido = { ...cliente, responsavelId: destino?.id ?? (acao === 'assumir' ? usuario.id : null), responsavelNome: destino?.nome ?? (acao === 'assumir' ? usuario.apelido || 'Você' : null) };
     setClientes(atuais => (acao === 'desatribuir' && podeOrganizarFixados && !etiquetasAtivas.length ? atuais.filter(c => c.id !== cliente.id) : atuais).map(c => c.id === cliente.id ? { ...c, responsavelId: atribuido.responsavelId, responsavelNome: atribuido.responsavelNome } : c));
     setSelecionado(atual => atual?.id === cliente.id ? { ...atual, responsavelId: atribuido.responsavelId, responsavelNome: atribuido.responsavelNome } : atual);
+    window.dispatchEvent(new Event('atendimento:atualizar'));
+  }
+  function atualizarNome(id: string, nome: string) {
+    setClientes(atuais => atuais.map(cliente => cliente.id === id ? { ...cliente, nome } : cliente));
+    setSelecionado(atual => atual?.id === id ? { ...atual, nome } : atual);
     window.dispatchEvent(new Event('atendimento:atualizar'));
   }
   const marcarLida = useCallback((id: string) => setClientes(atuais => atuais.map(c => c.id === id ? { ...c, naoLida: false } : c)), []);
@@ -375,7 +381,9 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
       </div>
     </aside>
     <main className={`${selecionado ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>
-      {selecionado ? <Conversa key={selecionado.id} cliente={selecionado} fotoUrl={fotos[selecionado.id]} usuario={usuario} onAssumir={selecionado.responsavelId !== usuario.id ? () => alterarResponsabilidade('assumir') : undefined} onDesatribuir={selecionado.responsavelId === usuario.id ? () => alterarResponsabilidade('desatribuir') : undefined} onVoltar={() => escolher(null)} onDetalhes={() => abrirDetalhes(selecionado.id)} onLida={marcarLida} /> : <div className="flex h-full flex-col items-center justify-center border-b-4 border-chat-action bg-surface-soft p-8 text-center"><div className="mb-6 rounded-full bg-surface-muted p-7"><MessageCircle size={56} strokeWidth={1.2} className="text-chat-action" /></div><h2 className="text-2xl font-light text-foreground">Suas conversas, em um só lugar</h2><p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">Selecione um cliente à esquerda para conversar.<br />A bolinha verde indica mensagens ainda não visualizadas.</p></div>}
+      {selecionado ? <Conversa key={selecionado.id} cliente={selecionado} fotoUrl={fotos[selecionado.id]} usuario={usuario}
+        operadores={responsaveis} onAtribuir={alterarResponsabilidade} onRenomear={nome => atualizarNome(selecionado.id, nome)}
+        onVoltar={() => escolher(null)} onDetalhes={() => abrirDetalhes(selecionado.id)} onLida={marcarLida} /> : <div className="flex h-full flex-col items-center justify-center border-b-4 border-chat-action bg-surface-soft p-8 text-center"><div className="mb-6 rounded-full bg-surface-muted p-7"><MessageCircle size={56} strokeWidth={1.2} className="text-chat-action" /></div><h2 className="text-2xl font-light text-foreground">Suas conversas, em um só lugar</h2><p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">Selecione um cliente à esquerda para conversar.<br />A bolinha verde indica mensagens ainda não visualizadas.</p></div>}
     </main>
     {modal && <Dialogo titulo={modal === 'apelido' ? 'Meu apelido' : modal === 'cliente' ? 'Novo cliente' : modal === 'etiqueta' ? 'Gerenciar etiquetas' : modal === 'excluir' ? 'Excluir conversa' : 'Organizar cliente'} fechar={() => setModal(null)}>
       {modal === 'excluir' && clienteParaExcluir && <Formulario acao="excluirConversa" clienteId={clienteParaExcluir.id}

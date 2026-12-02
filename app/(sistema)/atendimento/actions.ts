@@ -9,7 +9,7 @@ import { validarApelido } from '@/lib/whatsapp/assinatura.mjs';
 import { variantesTelefone } from '@/lib/whatsapp/conteudo.mjs';
 import { normalizarTelefone, validarTexto } from '@/lib/atendimento/regras';
 
-type Resultado = { sucesso: boolean; mensagem: string; clienteCriadoId?: string };
+type Resultado = { sucesso: boolean; mensagem: string; clienteCriadoId?: string; nomeSalvo?: string };
 
 export async function alterarAtendimento(_anterior: Resultado, form: FormData): Promise<Resultado> {
   // Every mutation validates the server session, including direct action requests.
@@ -119,6 +119,8 @@ export async function alterarAtendimento(_anterior: Resultado, form: FormData): 
         data: { nome },
       });
       if (resultado.count !== 1) throw new Error('Cliente não disponível para alteração. Atualize a conversa.');
+      revalidatePath('/atendimento');
+      return { sucesso: true, mensagem: 'Alteração salva.', nomeSalvo: nome };
     } else if (acao === 'etiquetar' || acao === 'removerEtiqueta') {
       const clienteId = validarTexto(form.get('clienteId'), 100);
       const etiquetaId = validarTexto(form.get('etiquetaId'), 100);
