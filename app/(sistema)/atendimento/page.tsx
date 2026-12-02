@@ -9,7 +9,7 @@ import { apelidoEfetivo } from '@/lib/whatsapp/assinatura.mjs';
 export const metadata: Metadata = { title: 'Atendimento' };
 
 export default async function Atendimento({ searchParams }: {
-  searchParams: Promise<{ fila?: string; cliente?: string; etiqueta?: string; responsavel?: string }>;
+  searchParams: Promise<{ fila?: string; cliente?: string; carteira?: string | string[]; etiqueta?: string | string[]; responsavel?: string }>;
 }) {
   const usuario = await exigirUsuario(PERFIS_ATENDIMENTO);
   const params = await searchParams;
@@ -19,8 +19,11 @@ export default async function Atendimento({ searchParams }: {
     prisma.etiqueta.findMany({ orderBy: { nome: 'asc' } }),
     listarOperadoresAtendimento(),
   ]);
-  const etiquetaInicial = etiquetas.find(e => e.id === params.etiqueta)?.id;
   const responsaveis = operadores.filter(operador => operador.id !== usuario.id);
   const responsavelInicial = responsaveis.find(operador => operador.id === params.responsavel)?.id;
-  return <PainelAtendimento usuario={{ id: usuario.id, role: usuario.role, apelido: apelidoEfetivo(usuario) }} etiquetas={etiquetas} responsaveis={responsaveis} filaInicial={responsavelInicial ? 'todos' : fila} clienteInicial={params.cliente?.slice(0, 100)} etiquetaInicial={etiquetaInicial} responsavelInicial={responsavelInicial} />;
+  const carteirasIniciais = [params.carteira ?? responsavelInicial ?? fila].flat()
+    .filter(id => id === 'meus' || id === 'todos' || responsaveis.some(pessoa => pessoa.id === id));
+  const etiquetasSelecionadas = [params.etiqueta ?? ''].flat()
+    .filter(id => etiquetas.some(etiqueta => etiqueta.id === id));
+  return <PainelAtendimento usuario={{ id: usuario.id, role: usuario.role, apelido: apelidoEfetivo(usuario) }} etiquetas={etiquetas} responsaveis={responsaveis} carteirasIniciais={carteirasIniciais} clienteInicial={params.cliente?.slice(0, 100)} etiquetasSelecionadas={etiquetasSelecionadas} />;
 }

@@ -13,15 +13,27 @@ export async function GET(request: Request) {
   const pagina = Math.max(1, Math.min(10000, Math.floor(Number(params.get('pagina')) || 1)));
   const fila = params.get('fila') || 'meus';
   const responsavel = fila === 'todos' ? (params.get('responsavel') || '').slice(0, 100) : '';
-  const meus = fila === 'meus';
+  const cumulativo = params.has('carteira');
+  const carteiras = params.getAll('carteira').filter(id => id && id.length <= 100);
+  const etiquetasSelecionadas = params.getAll('etiqueta').filter(id => id && id.length <= 100);
+  const meus = cumulativo ? carteiras.length === 1 && carteiras[0] === 'meus' : fila === 'meus';
   const fixacao = meus ? Prisma.sql`array_position(operador."clientesFixados", c.id)` : Prisma.sql`NULL::int`;
-  const scope = fila === 'fila' ? Prisma.sql`c."responsavelId" IS NULL`
+  const scopeLegado = fila === 'fila' ? Prisma.sql`c."responsavelId" IS NULL`
     : responsavel ? Prisma.sql`c."responsavelId" = ${responsavel}`
     : fila === 'todos' ? Prisma.sql`TRUE` : Prisma.sql`c."responsavelId" = ${usuario.id}`;
   const pattern = '%' + busca.replace(/[\\%_]/g, '\\$&') + '%';
   const telefoneBusca = /^[\d\s+().-]+$/.test(busca) ? busca.replace(/\D/g, '') : '';
   const search = busca ? Prisma.sql`AND (c.nome ILIKE ${pattern} OR c.telefone LIKE ${telefoneBusca ? '%' + telefoneBusca + '%' : pattern})` : Prisma.empty;
   const tag = etiqueta ? Prisma.sql`AND EXISTS (SELECT 1 FROM "ClienteEtiqueta" e WHERE e."clienteId" = c.id AND e."etiquetaId" = ${etiqueta})` : Prisma.empty;
+  const responsaveis = carteiras.map(id => id === 'meus' ? usuario.id : id);
+  const origens = [];
+  if (responsaveis.length) origens.push(Prisma.sql`c."responsavelId" IN (${Prisma.join(responsaveis)})`);
+  if (etiquetasSelecionadas.length) origens.push(Prisma.sql`EXISTS (
+    SELECT 1 FROM "ClienteEtiqueta" e WHERE e."clienteId" = c.id AND e."etiquetaId" IN (${Prisma.join(etiquetasSelecionadas)})
+  )`);
+  const scope = !cumulativo ? Prisma.sql`${scopeLegado} ${tag}`
+    : carteiras.includes('todos') ? Prisma.sql`TRUE`
+    : origens.length ? Prisma.sql`(${Prisma.join(origens, ' OR ')})` : Prisma.sql`FALSE`;
   const [clientes, etiquetas] = await Promise.all([
     prisma.$queryRaw<Array<{ id: string; nome: string; telefone: string | null; responsavelId: string | null; naoLida: boolean; responsavelNome: string | null; fixado: boolean }>>(Prisma.sql`
     SELECT c.id, c.nome, c.telefone, c."responsavelId",
@@ -32,7 +44,7 @@ export async function GET(request: Request) {
     LEFT JOIN "User" u ON u.id = c."responsavelId"
     LEFT JOIN "Colaborador" co ON co."userId" = u.id
     ${meus ? Prisma.sql`JOIN "User" operador ON operador.id = ${usuario.id}` : Prisma.empty}
-    WHERE (c."conversaExcluidaEm" IS NULL OR c."ultimaMensagemEm" IS NOT NULL) AND ${scope} ${search} ${tag}
+    WHERE (c."conversaExcluidaEm" IS NULL OR c."ultimaMensagemEm" IS NOT NULL) AND ${scope} ${search}
     ORDER BY ${meus ? Prisma.sql`${fixacao} ASC NULLS LAST,` : Prisma.empty} c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id LIMIT 51 OFFSET ${(pagina - 1) * 50}
     `),
     prisma.etiqueta.findMany({ orderBy: { nome: 'asc' }, select: { id: true, nome: true } }),
