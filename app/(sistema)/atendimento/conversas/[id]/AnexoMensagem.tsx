@@ -12,6 +12,7 @@ export default function AnexoMensagem({ id, midia, baixar, baixando }: {
   const modal = useRef<HTMLDialogElement>(null);
   const playerAudio = useRef<HTMLAudioElement>(null);
   const [aberto, setAberto] = useState(false);
+  const [originalCarregado, setOriginalCarregado] = useState(false);
   const [erroOriginal, setErroOriginal] = useState(false);
   const [previaIndisponivel, setPreviaIndisponivel] = useState<string>();
   const base = `/api/atendimento/midia/${id}`;
@@ -29,11 +30,12 @@ export default function AnexoMensagem({ id, midia, baixar, baixando }: {
 
   function abrir() {
     setErroOriginal(false);
+    setOriginalCarregado(false);
     setAberto(true);
     if (imagem) modal.current?.showModal();
   }
 
-  if (mime === 'application/pdf' && extensao !== 'CDR') return <AnexoPdf key={id} url={base} nome={midia.nome} tamanho={midia.tamanho} urlVisualizacao={`${base}?visualizarPdf=1`} sobDemanda />;
+  if (mime === 'application/pdf' && extensao !== 'CDR') return <AnexoPdf key={id} url={base} nome={midia.nome} tamanho={midia.tamanho} urlVisualizacao={`${base}?visualizarPdf=1`} sobDemanda downloadDireto />;
 
   if (!imagem && !video && !audio) return <div className="mb-2 max-w-sm">
     <CartaoArquivo nome={midia.nome} tamanho={midia.tamanho}
@@ -77,15 +79,17 @@ export default function AnexoMensagem({ id, midia, baixar, baixando }: {
       </div>
       {aberto && !erroOriginal && (
         // eslint-disable-next-line @next/next/no-img-element -- O original privado é buscado ao abrir o modal.
-        <img src={base} alt={midia.nome} onError={() => setErroOriginal(true)} className="max-h-[78dvh] max-w-full object-contain" />
+        <img src={base} alt={midia.nome} onLoad={() => setOriginalCarregado(true)} onError={() => setErroOriginal(true)}
+          className={originalCarregado ? 'max-h-[78dvh] max-w-full object-contain' : 'absolute size-px opacity-0'} />
       )}
-      {aberto && erroOriginal && <>
-        {previa && (
-          // eslint-disable-next-line @next/next/no-img-element -- A prévia continua disponível se o original expirou.
-          <img src={previa} alt={midia.nome} className="max-h-[78dvh] max-w-full object-contain" />
-        )}
+      {aberto && !originalCarregado && previa && (
+        // eslint-disable-next-line @next/next/no-img-element -- A prévia fica visível enquanto o original carrega.
+        <img src={previa} alt={midia.nome} className="max-h-[78dvh] max-w-full object-contain" />
+      )}
+      {aberto && !originalCarregado && !erroOriginal && <p role="status" className="mt-2 text-sm">Carregando imagem…</p>}
+      {aberto && erroOriginal &&
         <p role="alert" className="mt-2 text-sm text-warning-ink">Original indisponível. Se o anexo expirou, peça para reenviá-lo.</p>
-      </>}
+      }
     </dialog>}
   </div>;
 }

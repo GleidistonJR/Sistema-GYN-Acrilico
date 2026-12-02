@@ -448,7 +448,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, onVoltar, onDetalh
             {m.direcao === 'SAIDA' && <span className={m.status === 'LIDA' ? 'text-info-ink' : m.status === 'FALHOU' || m.status === 'INCERTO' ? 'text-warning-ink' : ''}>{m.autor?.colaborador?.nome ? m.autor.colaborador.nome + ' · ' : ''}{status[m.status] || m.status}</span>}</div>
         </div>
       </article>;
-        return m.midia ? <BaixarAnexo key={m.id} url={`/api/atendimento/midia/${m.id}`} nome={m.midia.nome}>{renderMensagem}</BaixarAnexo> : renderMensagem();
+        return m.midia ? <BaixarAnexo key={m.id} url={`/api/atendimento/midia/${m.id}`} nome={m.midia.nome} direto>{renderMensagem}</BaixarAnexo> : renderMensagem();
       })}</div>
     </div>
     {encaminhar && <EncaminharMensagem original={encaminhar} origem={cliente.id} onFechar={() => setEncaminhar(null)}

@@ -30,27 +30,27 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const token = await emitirTransferencia(prisma, { acao: 'download', mensagemId: id, clienteId: mensagem.clienteId,
       userId: acesso.usuario.id, sessionHash: hashToken((await cookies()).get('sessao_segura')!.value), origem });
     const url = ponte + '/arquivo?token=' + token + (consulta.searchParams.has('baixar') ? '&baixar=1' : '');
-    if (visualizarPdf) {
-      const headersEnvio = new Headers({ 'Accept-Encoding': 'identity' });
-      const range = request.headers.get('range');
-      if (range && /^bytes=(?:\d{1,12}-\d{0,12}|-\d{1,12})$/.test(range)) headersEnvio.set('Range', range);
-      const original = await fetch(url, { cache: 'no-store', redirect: 'error', headers: headersEnvio,
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(120000)]) });
-      if (!original.ok || !original.body) {
-        await original.body?.cancel().catch(() => {});
-        const status = [403, 404, 416, 429].includes(original.status) ? original.status : 502;
-        const headers = new Headers(privado);
-        if (status === 416 && original.headers.has('content-range')) headers.set('Content-Range', original.headers.get('content-range')!);
-        return new Response(null, { status, headers });
-      }
-      const headers = new Headers({ ...privado, 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff' });
-      for (const nome of ['Content-Length', 'Content-Range', 'Accept-Ranges']) {
-        const valor = original.headers.get(nome);
-        if (valor) headers.set(nome, valor);
-      }
-      return new Response(original.body, { status: original.status, headers });
+    if (consulta.searchParams.has('link')) return Response.json({ url }, { headers: privado });
+    const headersEnvio = new Headers({ 'Accept-Encoding': 'identity' });
+    const range = request.headers.get('range');
+    if (range && /^bytes=(?:\d{1,12}-\d{0,12}|-\d{1,12})$/.test(range)) headersEnvio.set('Range', range);
+    const original = await fetch(url, { cache: 'no-store', redirect: 'error', headers: headersEnvio,
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(120000)]) });
+    const headers = new Headers({ ...privado, 'X-Content-Type-Options': 'nosniff' });
+    if (!original.ok || !original.body) {
+      await original.body?.cancel().catch(() => {});
+      const status = [403, 404, 416, 429].includes(original.status) ? original.status : 502;
+      if (status === 416 && original.headers.has('content-range')) headers.set('Content-Range', original.headers.get('content-range')!);
+      return new Response(null, { status, headers });
     }
-    return consulta.searchParams.has('link') ? Response.json({ url }, { headers: privado })
-      : new Response(null, { status: 307, headers: { ...privado, Location: url, 'Referrer-Policy': 'no-referrer' } });
+    for (const nome of ['Content-Type', 'Content-Disposition', 'Content-Length', 'Content-Range', 'Accept-Ranges']) {
+      const valor = original.headers.get(nome);
+      if (valor) headers.set(nome, valor);
+    }
+    if (visualizarPdf) {
+      headers.set('Content-Type', 'application/pdf');
+      headers.set('Content-Disposition', 'attachment');
+    }
+    return new Response(original.body, { status: original.status, headers });
   } catch (e) { return Response.json({ erro: e instanceof Error ? e.message : 'Anexo indisponível.' }, { status: 503, headers: privado }); }
 }
