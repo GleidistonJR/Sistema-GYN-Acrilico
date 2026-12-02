@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { LinhaRelatorio } from "./page";
-import BotaoImprimir from "./BotaoImprimir";
-import ModalCriarPonto from "./ModalCriarPonto";
-import ModalAtestado from "./ModalAtestado";
+import type { ReactNode } from 'react';
+import { calcularResumoPonto, formatarMinutos, type LinhaRelatorio } from '@/lib/relatorioPonto';
+import EspelhoPonto from '../../EspelhoPonto';
+import BotaoImprimir from '../../BotaoImprimir';
 import TabelaHistoricoPonto from "./TabelaHistoricoPonto";
 import type { Ponto } from '@prisma/client';
 
@@ -26,102 +25,9 @@ export default function PainelPerfil({
   navegacao
 }: PainelProps) {
 
-  const [diasConsiderados, setDiasConsiderados] = useState<number>(diasUteisIniciais || 21);
-
-  const MINUTOS_JORNADA_DIARIA = 8 * 60 + 30; // 510 minutos (8h30m)
-  const TOLERANCIA_CLT = 10;
-
-  // Função interna para formatar o cabeçalho de impressão
-  const formatarMesAnoCabecalho = (mesAnoStr: string) => {
-    if (!mesAnoStr) return "";
-    const [ano, mes] = mesAnoStr.split("-");
-    const d = new Date(Number(ano), Number(mes) - 1, 1);
-    return d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).toUpperCase();
-  };
-
-  // Obter data de hoje sem considerar a hora para comparação precisa
-  const hoje = new Date();
-  const hojeSemHora = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-
-  let totalMinutosTrabalhados = 0;
-  let totalMinutosAtestado = 0;
-  let qtdDiasFaltas = 0;
-  let qtdDiasJustificados = 0;
-
-  // Variáveis para o cálculo inteligente do saldo real (até o dia de hoje)
-  let saldoAcumuladoAteHoje = 0;
-  let diasUteisCalculadosAteHoje = 0;
-
-  linhasParaImpressao.forEach(linha => {
-    totalMinutosTrabalhados += linha.trabalhado;
-    totalMinutosAtestado += linha.abono;
-
-    if (linha.statusDia === "FALTA") {
-      qtdDiasFaltas++;
-    }
-    if (linha.statusDia === "TRABALHADO" || linha.statusDia === "ATESTADO") {
-      qtdDiasJustificados++;
-    }
-
-    // --- CÁLCULO INTELIGENTE DO SALDO REAL ---
-    const dataLinha = new Date(linha.dataObjeto);
-    const dataLinhaSemHora = new Date(dataLinha.getFullYear(), dataLinha.getMonth(), dataLinha.getDate());
-
-    // Só processa para o saldo se for hoje ou um dia que já passou
-    if (dataLinhaSemHora <= hojeSemHora) {
-      if (linha.statusDia !== "FOLGA" && linha.statusDia !== "FERIADO") {
-        diasUteisCalculadosAteHoje++;
-
-        const totalCompensadoDia = linha.trabalhado + linha.abono;
-        const desvioDia = totalCompensadoDia - MINUTOS_JORNADA_DIARIA;
-
-        // Se o desvio do dia for maior que a tolerância (ex: +11min ou -11min), acumula o saldo real
-        if (Math.abs(desvioDia) > TOLERANCIA_CLT) {
-          saldoAcumuladoAteHoje += desvioDia;
-        }
-        // Caso contrário (desvio de até 10min), o saldo do dia é considerado ZERO (Jornada Completa)
-      } else if ((linha.statusDia === "FERIADO" || linha.statusDia === "FOLGA") && linha.trabalhado > 0) {
-        // Se trabalhou em folga/feriado, todo o tempo trabalhado vira saldo positivo direto
-        saldoAcumuladoAteHoje += linha.trabalhado;
-      }
-    }
-  });
-
-  const totalMinutosEsperadosNoMes = diasConsiderados * MINUTOS_JORNADA_DIARIA;
-
-  // O saldo final agora herda a soma dos desvios diários que estouraram a tolerância
-  const saldoMinutosCompleto = saldoAcumuladoAteHoje;
-  const isPositivo = saldoMinutosCompleto >= 0;
-
-  const formatarMinutos = (minutosTotais: number) => {
-    const hrs = Math.floor(minutosTotais / 60);
-    const mins = minutosTotais % 60;
-    return `${hrs}h ${mins.toString().padStart(2, '0')}m`;
-  };
-
-  const saldoFormatado = formatarMinutos(Math.abs(saldoMinutosCompleto));
-
-  const linhasComSaldoCalculado = linhasParaImpressao.map(linha => {
-    let textoSaldo = "0h 00m";
-
-    if (linha.statusDia !== "FERIADO" && linha.statusDia !== "FOLGA") {
-      const totalCompensado = linha.trabalhado + linha.abono;
-      const desvio = totalCompensado - MINUTOS_JORNADA_DIARIA;
-
-      // Exibe o saldo na tabela apenas se passar da tolerância diária de 10 min
-      if (Math.abs(desvio) > TOLERANCIA_CLT) {
-        const hrs = Math.floor(Math.abs(desvio) / 60);
-        const mins = Math.abs(desvio) % 60;
-        textoSaldo = `${desvio > 0 ? "+" : "-"} ${hrs}h ${mins.toString().padStart(2, '0')}m`;
-      }
-    } else if ((linha.statusDia === "FERIADO" || linha.statusDia === "FOLGA") && linha.trabalhado > 0) {
-      const hrs = Math.floor(linha.trabalhado / 60);
-      const mins = linha.trabalhado % 60;
-      textoSaldo = `+ ${hrs}h ${mins.toString().padStart(2, '0')}m`;
-    }
-
-    return { ...linha, saldoTexto: textoSaldo };
-  });
+  const resumo = calcularResumoPonto(linhasParaImpressao, diasUteisIniciais);
+  const { diasConsiderados, totalMinutosEsperadosNoMes, saldoMinutosCompleto, isPositivo,
+    saldoFormatado, qtdDiasFaltas, qtdDiasJustificados, totalMinutosAtestado } = resumo;
 
   return (
     <>
@@ -210,110 +116,7 @@ export default function PainelPerfil({
         </section>
       </div>
 
-
-
-
-      {/* ---------------- ESPELHO DE IMPRESSÃO OFICIAL ---------------- */}
-      <div className="hidden print:block w-full text-black bg-white font-sans p-4 text-[11px]">
-        <div className="border border-black p-3 text-center mb-4">
-          <h1 className="text-base font-bold uppercase tracking-wide">Goiânia Acrílico Ltda</h1>
-          <p className="text-[9px] font-mono text-secondary">CNPJ: 23.650.001/0001-87 — Goiânia - GO</p>
-          <div className="mt-2 bg-surface-muted border-t border-b border-black py-1 font-bold text-xs">
-            ESPELHO DO REGISTRO DE PONTO — PERÍODO: {formatarMesAnoCabecalho(mesInicialValue)}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 border border-black mb-4 text-[10px]">
-          <div className="p-1.5 border-r border-b border-black"><strong>Funcionário:</strong> {colaborador.nome}</div>
-          <div className="p-1.5 border-r border-b border-black"><strong>CPF:</strong> {colaborador.cpf}</div>
-          <div className="p-1.5 border-b border-black"><strong>Cargo:</strong> {colaborador.cargo}</div>
-          <div className="p-1.5 border-r border-black"><strong>Dias Considerados:</strong> {diasConsiderados} dias úteis</div>
-          <div className="p-1.5 border-r border-black"><strong>Carga Esperada:</strong> {formatarMinutos(totalMinutosEsperadosNoMes)}</div>
-          <div className="p-1.5"><strong>Regra Geral:</strong> Art. 58 CLT (Tolerância 10 min)</div>
-        </div>
-
-        <table className="w-full border-collapse border border-black text-[10px] mb-4">
-          <thead>
-            <tr className="bg-surface-muted font-bold border-b border-black">
-              <th className="border-r border-black p-1 text-center w-20">Data / Dia</th>
-              <th className="border-r border-black p-1 text-left pl-2">Pontos Registrados</th>
-              <th className="border-r border-black p-1 text-center w-20">Trabalhado</th>
-              <th className="border-r border-black p-1 text-center w-16">Abono</th>
-              <th className="p-1 text-center w-24">Saldo Líquido</th>
-            </tr>
-          </thead>
-          <tbody>
-            {linhasComSaldoCalculado.map((j) => (
-              <tr key={j.dataStr} className="border-b border-black">
-                <td className="border-r border-black p-1 text-center font-medium">
-                  {j.dataObjeto.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} - {j.dataObjeto.toLocaleDateString('pt-BR', { weekday: 'short' })}
-                </td>
-                <td className="border-r border-black p-1 pl-2 font-mono tracking-wider text-[9px]">
-                  {j.statusDia === "FERIADO" ? (
-                    <span className="font-sans font-bold text-secondary">FERIADO / RECESSO OFICIAL</span>
-                  ) : j.statusDia === "FALTA" ? (
-                    <span className="font-sans font-bold text-danger-ink">FALTA NÃO JUSTIFICADA</span>
-                  ) : j.statusDia === "FOLGA" && j.batidas.length === 0 ? (
-                    <span className="font-sans text-subtle">SÁBADO / DOMINGO</span>
-                  ) : j.batidas.length > 0 ? (
-                    j.batidas.join('   |   ')
-                  ) : j.abono > 0 ? (
-                    `[ATESTADO MÉDICO: ${formatarMinutos(j.abono)}]`
-                  ) : (
-                    '-'
-                  )}
-                </td>
-                <td className="border-r border-black p-1 text-center font-mono">
-                  {j.statusDia === "FERIADO" && j.trabalhado === 0 ? "Feriado" : formatarMinutos(j.trabalhado)}
-                </td>
-                <td className="border-r border-black p-1 text-center font-mono">
-                  {j.abono > 0 ? formatarMinutos(j.abono) : '-'}
-                </td>
-                <td className="p-1 text-center font-mono font-bold">{j.saldoTexto}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <div className="border border-black p-2 bg-surface-soft/50 mb-8 text-[10px]">
-          <h3 className="font-bold uppercase border-b border-black pb-0.5 mb-1.5 text-secondary">Resumo Acumulado do Período</h3>
-          <div className="grid grid-cols-4 gap-2 text-center font-mono">
-            <div>
-              <span className="text-[9px] font-sans block text-muted">Dias de Faltas:</span>
-              <strong className="text-sm">{qtdDiasFaltas} dia(s)</strong>
-            </div>
-            <div>
-              <span className="text-[9px] font-sans block text-muted">Dias Justificados:</span>
-              <strong className="text-sm">{qtdDiasJustificados} dia(s)</strong>
-            </div>
-            <div>
-              <span className="text-[9px] font-sans block text-muted">Total de Horas Abonadas:</span>
-              <strong className="text-sm">{formatarMinutos(totalMinutosAtestado)}</strong>
-            </div>
-            <div>
-              <span className="text-[9px] font-sans block text-muted">Saldo Líquido do Banco:</span>
-              <strong className="text-sm">
-                {saldoMinutosCompleto === 0 ? '0h 00m' : isPositivo ? `+ ${saldoFormatado}` : `- ${saldoFormatado}`}
-              </strong>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-12 grid grid-cols-2 gap-12 text-center">
-          <div className="flex flex-col items-center">
-            <div className="w-full border-t border-black my-1"></div>
-            <span className="font-bold">{colaborador.nome}</span>
-            <span className="text-[9px] text-muted">Assinatura do Funcionário</span>
-            <span className="text-[9px] text-subtle mt-1">Data: ____/____/_______</span>
-          </div>
-          <div className="flex flex-col items-center">
-            <div className="w-full border-t border-black my-1"></div>
-            <span className="font-bold">Goiânia Acrílico Ltda</span>
-            <span className="text-[9px] text-muted">Assinatura do Empregador / RH</span>
-            <span className="text-[9px] text-subtle mt-1">Data: ____/____/_______</span>
-          </div>
-        </div>
-      </div>
+      {role === 'ADMIN' && <EspelhoPonto colaborador={colaborador} mes={mesInicialValue} resumo={resumo} />}
     </>
   );
 }

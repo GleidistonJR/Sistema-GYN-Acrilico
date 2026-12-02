@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import {
   ArrowRight, ArrowUpRight, Boxes, ClipboardList, Clock3, KeyRound,
-  Layers3, MessageCircle, Package, PackageMinus, UsersRound,
+  Layers3, MessageCircle, Package, PackageMinus, Printer, UsersRound,
 } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { prisma } from '@/lib/prisma';
@@ -19,6 +19,7 @@ const atalhos = [
   { nome: 'Colaboradores', href: '/administracao/colaboradores', Icone: UsersRound, cor: 'bg-violet-soft text-violet-ink' },
   { nome: 'Acessos avulsos', href: '/administracao/acessos', Icone: KeyRound, cor: 'bg-warning-soft text-warning-ink' },
   { nome: 'Relatório de ponto', href: '/relatorioPontos', Icone: Clock3, cor: 'bg-info-soft text-info-ink' },
+  { nome: 'Impressão de pontos em massa', href: '/administracao/relatorios-ponto', Icone: Printer, cor: 'bg-info-soft text-info-ink' },
 ];
 
 const filtros = [

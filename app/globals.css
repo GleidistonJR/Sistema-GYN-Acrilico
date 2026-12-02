@@ -136,10 +136,42 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+@page folha-ponto {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+.folha-ponto.medindo-folha-ponto {
+  display: block;
+  position: absolute;
+  visibility: hidden;
+  width: 190mm;
+  zoom: 1;
+}
+
+.folha-ponto :is(th, td) {
+  padding-block: 2px;
+}
+
 @media print {
   body {
     background: white;
     color: black;
+  }
+
+  main:has(.folha-ponto) {
+    min-height: 0;
+  }
+
+  .folha-ponto {
+    page: folha-ponto;
+    break-inside: avoid;
+    width: 190mm;
+    zoom: var(--escala-ponto, 1);
+  }
+
+  .folha-ponto + .folha-ponto {
+    break-before: page;
   }
 }
 
