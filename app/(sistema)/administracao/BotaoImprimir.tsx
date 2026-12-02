@@ -13,15 +13,15 @@ function ajustarFolhas() {
   }
 }
 
-export default function BotaoImprimir({ rotulo = 'Imprimir Relatório' }: { rotulo?: string }) {
+export default function BotaoImprimir({ rotulo = 'Imprimir Relatório', desabilitado = false }: { rotulo?: string; desabilitado?: boolean }) {
   useEffect(() => {
     window.addEventListener('beforeprint', ajustarFolhas);
     return () => window.removeEventListener('beforeprint', ajustarFolhas);
   }, []);
   return (
-    <button type="button"
+    <button type="button" disabled={desabilitado}
       onClick={() => { ajustarFolhas(); window.print(); }}
-      className="flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm px-4 py-2 rounded-lg shadow-sm transition-colors cursor-pointer"
+      className="flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm px-4 py-2 rounded-lg shadow-sm transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
     >
       <Printer size={16} aria-hidden="true" /> {rotulo}
     </button>
