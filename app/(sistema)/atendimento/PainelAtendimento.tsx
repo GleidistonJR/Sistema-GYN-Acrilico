@@ -43,6 +43,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const [busca, setBusca] = useState('');
   const [carteirasAtivas, setCarteirasAtivas] = useState(carteirasIniciais);
   const [etiquetasAtivas, setEtiquetasAtivas] = useState(etiquetasSelecionadas);
+  const [filtrosProntos, setFiltrosProntos] = useState(false);
   const menuFiltros = useRef<HTMLDetailsElement>(null);
   const [pagina, setPagina] = useState(1);
   const [mais, setMais] = useState(false);
@@ -65,12 +66,16 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const busy = useRef<string | null>(null);
   const pending = useRef(false);
   const selectedId = selecionado?.id;
+  const chaveFiltros = `atendimento:filtros:${usuario.id}`;
   const carteiras = [
     { id: 'meus', nome: 'Meus clientes' },
     { id: 'todos', nome: 'Todos os clientes' },
   ];
-  const resumoFiltros = [...carteiras, ...responsaveis].filter(item => carteirasAtivas.includes(item.id))
-    .concat(etiquetas.filter(item => etiquetasAtivas.includes(item.id))).map(item => item.nome).join(' + ');
+  const resumoFiltros = [
+    ...carteiras.filter(item => carteirasAtivas.includes(item.id)),
+    ...etiquetas.filter(item => etiquetasAtivas.includes(item.id)),
+    ...responsaveis.filter(item => carteirasAtivas.includes(item.id)),
+  ].map(item => item.nome).join(' + ');
 
   useEffect(() => {
     function fecharAoClicarFora(event: PointerEvent) {
@@ -146,7 +151,34 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     for (const id of carteiras.length ? carteiras : ['']) url.searchParams.append('carteira', id);
     for (const id of etiquetas) url.searchParams.append('etiqueta', id);
     window.history.replaceState(null, '', url);
-  }, []);
+    try {
+      localStorage.setItem(chaveFiltros, JSON.stringify({ carteiras, etiquetas }));
+    } catch {
+      // A seleção continua disponível na URL quando o navegador bloqueia o armazenamento.
+    }
+  }, [chaveFiltros]);
+
+  useEffect(() => {
+    if (filtrosProntos) return;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const temFiltrosNaUrl = ['fila', 'carteira', 'responsavel', 'etiqueta'].some(chave => params.has(chave));
+      if (!temFiltrosNaUrl) {
+        try {
+          const salvos = JSON.parse(localStorage.getItem(chaveFiltros) ?? 'null');
+          if (Array.isArray(salvos?.carteiras) && Array.isArray(salvos?.etiquetas)) {
+            const carteirasValidas = salvos.carteiras.filter((id: unknown) => id === 'meus' || id === 'todos' || responsaveis.some(pessoa => pessoa.id === id));
+            const etiquetasValidas = salvos.etiquetas.filter((id: unknown) => etiquetasIniciais.some(etiqueta => etiqueta.id === id));
+            mudarFiltros(carteirasValidas, etiquetasValidas);
+          }
+        } catch {
+          // O filtro inicial segue disponível se a preferência não puder ser lida.
+        }
+      }
+      setFiltrosProntos(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [chaveFiltros, etiquetasIniciais, filtrosProntos, mudarFiltros, responsaveis]);
 
   const carregar = useCallback(async () => {
     const key = JSON.stringify([carteirasAtivas, busca, etiquetasAtivas, pagina]);
@@ -208,13 +240,14 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   }
 
   useEffect(() => {
+    if (!filtrosProntos) return;
     const requests = requestId;
     const timer = setTimeout(() => void carregar(), busca ? 250 : 0);
     let refresh: ReturnType<typeof setTimeout>;
     const invalidate = () => { clearTimeout(refresh); refresh = setTimeout(() => void carregar(), 100); };
     window.addEventListener('atendimento:atualizar', invalidate);
     return () => { clearTimeout(timer); clearTimeout(refresh); requests.current++; busy.current = null; pending.current = false; abort.current?.abort(); window.removeEventListener('atendimento:atualizar', invalidate); };
-  }, [carregar, busca]);
+  }, [carregar, busca, filtrosProntos]);
 
   useEffect(() => {
     let source: EventSource | null = null;
@@ -292,18 +325,18 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
                 {carteira.nome}
               </label>)}
             </fieldset>
-            {responsaveis.length > 0 && <fieldset>
-              <legend className="px-2 text-xs font-semibold text-muted">Responsável</legend>
-              {responsaveis.map(pessoa => <label key={pessoa.id} className={opcaoFiltro}>
-                <input type="checkbox" checked={carteirasAtivas.includes(pessoa.id)} onChange={() => mudarFiltros(alternarSelecao(carteirasAtivas, pessoa.id), etiquetasAtivas)} className="accent-emerald-600" />
-                {pessoa.nome}
-              </label>)}
-            </fieldset>}
             {etiquetas.length > 0 && <fieldset>
               <legend className="px-2 text-xs font-semibold text-muted">Etiquetas</legend>
               {etiquetas.map(item => <label key={item.id} className={opcaoFiltro}>
                 <input type="checkbox" checked={etiquetasAtivas.includes(item.id)} onChange={() => mudarFiltros(carteirasAtivas, alternarSelecao(etiquetasAtivas, item.id))} className="accent-emerald-600" />
                 {item.nome}
+              </label>)}
+            </fieldset>}
+            {responsaveis.length > 0 && <fieldset>
+              <legend className="px-2 text-xs font-semibold text-muted">Responsável</legend>
+              {responsaveis.map(pessoa => <label key={pessoa.id} className={opcaoFiltro}>
+                <input type="checkbox" checked={carteirasAtivas.includes(pessoa.id)} onChange={() => mudarFiltros(alternarSelecao(carteirasAtivas, pessoa.id), etiquetasAtivas)} className="accent-emerald-600" />
+                {pessoa.nome}
               </label>)}
             </fieldset>}
           </div>
