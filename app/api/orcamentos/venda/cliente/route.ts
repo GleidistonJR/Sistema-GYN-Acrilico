@@ -7,6 +7,61 @@ import { mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 type Contato = { id: number; nome: string; situacao: string; numeroDocumento?: string; celular?: string; telefone?: string };
 const json = (dados: object, status = 200) => Response.json(dados, { status, headers: privado });
 const documentoNormalizado = (valor: string) => valor.replace(/[./\s-]/g, '').toUpperCase();
+const documentoCompleto = /^(?:\d{11}|[A-Z0-9]{12}\d{2})$/;
+
+async function contatosPorDocumento(token: string, documento: string) {
+  const consulta = new URLSearchParams({ criterio: '1', numeroDocumento: documento });
+  const contatos = await bling<Contato[]>(token, '/contatos?' + consulta);
+  return contatos.filter(c => documentoNormalizado(c.numeroDocumento ?? '') === documento);
+}
+
+function contatoDaVenda(contato: Contato, documento: string, telefone = '') {
+  return { id: contato.id, nome: contato.nome, documento, telefone: contato.celular || contato.telefone || telefone };
+}
+
+function verificarCadastros(contatos: Contato[]) {
+  if (contatos.length > 1) return 'Há mais de um cadastro com esse documento. Selecione o cliente pela busca.';
+  if (contatos[0] && !['A', 'S'].includes(contatos[0].situacao)) return 'O cadastro está inativo. Reative o cliente no Bling.';
+}
+
+async function consultarDocumento(valor: unknown) {
+  const documento = typeof valor === 'string' ? documentoNormalizado(valor) : '';
+  if (!documentoCompleto.test(documento)) return json({ erro: 'Informe um CPF ou CNPJ completo.' }, 400);
+  try {
+    const contatos = await contatosPorDocumento(await tokenBling(), documento);
+    const erro = verificarCadastros(contatos);
+    if (erro) return json({ erro }, 409);
+    if (contatos[0]) return json({ cliente: contatoDaVenda(contatos[0], documento) });
+  } catch {
+    return json({ erro: 'Não foi possível verificar o cadastro no Bling.' }, 502);
+  }
+  if (documento.length === 11) return json({});
+  try {
+    const resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${documento}`, { signal: AbortSignal.timeout(6500) });
+    if (!resposta.ok) return json({ aviso: 'Preenchimento por CNPJ indisponível. Preencha os dados manualmente.' });
+    const c = await resposta.json();
+    return json({ campos: {
+      nome: c.razao_social, telefone: c.ddd_telefone_1, email: c.email, cep: String(c.cep ?? ''),
+      endereco: [c.descricao_tipo_de_logradouro, c.logradouro].filter(Boolean).join(' '),
+      numero: c.numero, complemento: c.complemento, bairro: c.bairro, municipio: c.municipio, uf: c.uf,
+    } });
+  } catch {
+    return json({ aviso: 'Preenchimento por CNPJ indisponível. Preencha os dados manualmente.' });
+  }
+}
+
+async function consultarCep(cep: unknown) {
+  if (typeof cep !== 'string' || !/^\d{8}$/.test(cep)) return json({ erro: 'Informe um CEP de 8 dígitos.' }, 400);
+  try {
+    const resposta = await fetch(`https://viacep.com.br/ws/${cep}/json/`, { signal: AbortSignal.timeout(5000) });
+    if (!resposta.ok) throw new Error('CEP indisponível.');
+    const endereco = await resposta.json();
+    if (endereco.erro) return json({ erro: 'CEP não encontrado.' }, 404);
+    return json({ campos: { endereco: endereco.logradouro, bairro: endereco.bairro, municipio: endereco.localidade, uf: endereco.uf } });
+  } catch {
+    return json({ erro: 'Não foi possível consultar o CEP. Preencha o endereço manualmente.' }, 502);
+  }
+}
 
 function validarCadastro(dados: Record<string, unknown>) {
   function texto(campo: string, rotulo: string, limite: number, obrigatorio = true) {
@@ -39,7 +94,10 @@ function validarCadastro(dados: Record<string, unknown>) {
       nome: texto('nome', 'o nome do cliente', 120), tipo, situacao: 'A', numeroDocumento,
       [telefone.length === 11 ? 'celular' : 'telefone']: telefone,
       email: email || undefined, indicadorIe, ie,
-      informacoesContato: texto('informacoesContato', 'as informações de contato', 250, false) || undefined,
+      informacoesContato: [
+        dados.enderecoEmpresa === true ? 'Endereço da loja usado para cadastro. Cliente não informou endereço próprio.' : '',
+        texto('informacoesContato', 'as informações de contato', 250, false),
+      ].filter(Boolean).join(' ').slice(0, 250) || undefined,
       endereco: { geral: {
         cep, uf, endereco: texto('endereco', 'o logradouro', 120), numero: texto('numero', 'o número', 15),
         complemento: texto('complemento', 'o complemento', 80, false),
@@ -59,6 +117,8 @@ export async function POST(request: Request) {
     if (texto.length > 8192) return json({ erro: 'Cadastro muito grande.' }, 413);
     const dados = JSON.parse(texto);
     if (!dados || typeof dados !== 'object' || Array.isArray(dados)) return json({ erro: 'Cadastro inválido.' }, 400);
+    if (dados.consulta === 'documento') return consultarDocumento(dados.documento);
+    if (dados.consulta === 'cep') return consultarCep(dados.cep);
     cadastro = validarCadastro(dados);
   } catch (erro) {
     return json({ erro: erro instanceof Error && !(erro instanceof SyntaxError) ? erro.message : 'Cadastro inválido.' }, 400);
@@ -70,17 +130,12 @@ export async function POST(request: Request) {
     return await prisma.$transaction(async tx => {
       // Usa a mesma trava do fluxo legado de criação de contato ao gerar a venda.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${corpo.numeroDocumento}, 70518))`;
-      const consulta = new URLSearchParams({ criterio: '1', numeroDocumento: corpo.numeroDocumento });
-      const contatos = await bling<Contato[]>(token, '/contatos?' + consulta);
-      const existentes = contatos.filter(c => documentoNormalizado(c.numeroDocumento ?? '') === corpo.numeroDocumento);
-      if (existentes.length > 1) return json({ erro: 'Há mais de um cadastro com esse documento. Selecione o cliente pela busca.' }, 409);
+      const existentes = await contatosPorDocumento(token, corpo.numeroDocumento);
+      const erro = verificarCadastros(existentes);
+      if (erro) return json({ erro }, 409);
       const existente = existentes[0];
       if (existente) {
-        if (!['A', 'S'].includes(existente.situacao)) return json({ erro: 'O cadastro está inativo. Reative o cliente no Bling.' }, 409);
-        return json({
-          cliente: { id: existente.id, nome: existente.nome, documento: corpo.numeroDocumento, telefone: existente.celular || existente.telefone || telefone },
-          existente: true,
-        });
+        return json({ cliente: contatoDaVenda(existente, corpo.numeroDocumento, telefone), existente: true });
       }
       const criado = await bling<{ id: number }>(token, '/contatos', corpo);
       if (!Number.isSafeInteger(criado?.id) || criado.id <= 0) throw new Error('Cadastro sem confirmação.');

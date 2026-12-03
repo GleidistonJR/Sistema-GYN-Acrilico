@@ -88,7 +88,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
   aberto: boolean;
   fechar: (preservar: boolean) => void;
   novaVenda?: () => void;
-  cliente: { clienteNome: string; clienteContato: string };
+  cliente: { clienteNome: string; clienteContato: string; clienteDocumento?: string };
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const bloqueio = useRef(false);
@@ -319,7 +319,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
         </footer>
       </form>
     </dialog>
-    {aberto && cadastrandoCliente && <ModalClienteBling nome={nome} telefone={telefone} fechar={() => setCadastrandoCliente(false)}
+    {aberto && cadastrandoCliente && <ModalClienteBling nome={nome} telefone={telefone} documentoInicial={cliente.clienteDocumento} fechar={() => setCadastrandoCliente(false)}
       aoSalvar={(cadastro, existente) => {
         setContato(cadastro);
         setNome(cadastro.nome);

@@ -31,9 +31,14 @@ export interface OrcamentoFormal extends FormularioOrcamento {
   itens: ItemFormal[];
 }
 
+export const ENDERECO_EMPRESA = {
+  endereco: 'Rua C-162', numero: '124', complemento: 'Qd. 252, Lt. 18',
+  bairro: 'Jardim América', municipio: 'Goiânia', uf: 'GO', cep: '74255-110',
+} as const;
+
 export const EMPRESA_ORCAMENTO = {
     empresaCnpj: '23.650.001/0001-87',
-    empresaEndereco: 'Rua C-162, nº 124, Qd. 252, Lt. 18 - Jardim América - Goiânia/GO - CEP 74255-110',
+    empresaEndereco: `${ENDERECO_EMPRESA.endereco}, nº ${ENDERECO_EMPRESA.numero}, ${ENDERECO_EMPRESA.complemento} - ${ENDERECO_EMPRESA.bairro} - ${ENDERECO_EMPRESA.municipio}/${ENDERECO_EMPRESA.uf} - CEP ${ENDERECO_EMPRESA.cep}`,
     empresaContato: 'Telefone / WhatsApp: 62 3945-0198',
 } as const;
 
