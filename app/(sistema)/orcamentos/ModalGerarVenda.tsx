@@ -6,6 +6,7 @@ import { itensParaPdf } from '@/lib/orcamentoFormal';
 import { validarVenda } from '@/lib/integracoes/dadosVenda';
 import { mascararTelefone } from '@/lib/atendimento/regras';
 import type { ItemOrcamento } from './utils/constants';
+import ModalClienteBling, { type ClienteBling } from './ModalClienteBling';
 
 type Forma = { id: number; descricao: string };
 type ItemVenda = { chave: string; sku: string; material: string; editando: boolean; quantidade: number; valorUnitario: number };
@@ -19,7 +20,26 @@ const centavos = (valor: number) => Math.round(valor * 100);
 const hoje = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
-type ClienteBling = { id: number; nome: string; documento: string; telefone: string };
+const milissegundosPorDia = 86_400_000;
+const dataUtc = (data: string) => Date.parse(data + 'T00:00:00Z');
+
+function distribuirParcelas(parcelas: Parcela[], total: number, editada?: { chave: number; valor: number }) {
+  const quantidade = parcelas.length - (editada ? 1 : 0);
+  const restante = Math.max(0, total - (editada?.valor ?? 0));
+  const base = Math.floor(restante / quantidade);
+  const sobra = restante % quantidade;
+  let indice = 0;
+  return parcelas.map(parcela => ({
+    ...parcela,
+    valor: (parcela.chave === editada?.chave ? editada.valor : base + Number(indice++ < sobra)) / 100,
+  }));
+}
+
+function vencimentoEmDias(dias: string, dataBase: string) {
+  const prazo = Number(dias);
+  if (!dias || !Number.isSafeInteger(prazo) || prazo < 0 || prazo > (dataUtc('9999-12-31') - dataUtc(dataBase)) / milissegundosPorDia) return '';
+  return new Date(dataUtc(dataBase) + prazo * milissegundosPorDia).toISOString().slice(0, 10);
+}
 
 function BuscaBling<T>({ tipo, rotulo, ativo, escolher, rotuloOpcao, chave }: {
   tipo: 'cliente' | 'material';
@@ -77,6 +97,8 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
   const [erroConexao, setErroConexao] = useState('');
   const [nome, setNome] = useState(cliente.clienteNome);
   const [contato, setContato] = useState<ClienteBling>();
+  const [cadastrandoCliente, setCadastrandoCliente] = useState(false);
+  const [avisoCadastro, setAvisoCadastro] = useState('');
   const [telefone, setTelefone] = useState(() => /^[+\d\s().-]+$/.test(cliente.clienteContato) ? mascararTelefone(cliente.clienteContato) : '');
   const [linhas, setLinhas] = useState<ItemVenda[]>(() => itensParaPdf(itens).map((item, index) => ({
     chave: itens[index].id, sku: '', material: '', editando: false,
@@ -95,6 +117,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
   const bloqueado = !!tentativa || enviando;
   const fecharModal = () => fechar(!!tentativa);
   const totalParcelas = parcelas.reduce((soma, parcela) => soma + centavos(parcela.valor), 0);
+  const dataBase = hoje();
 
   useEffect(() => {
     if (aberto && !modal.current?.open) modal.current?.showModal();
@@ -116,10 +139,8 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
 
   function atualizarLinhas(atualizadas: ItemVenda[]) {
     setLinhas(atualizadas);
-    if (parcelas.length === 1) {
-      const novoTotal = atualizadas.reduce((soma, linha) => soma + centavos(linha.valorUnitario) * linha.quantidade, 0);
-      setParcelas(atuais => atuais.map(parcela => ({ ...parcela, valor: novoTotal / 100 })));
-    }
+    const novoTotal = atualizadas.reduce((soma, linha) => soma + centavos(linha.valorUnitario) * linha.quantidade, 0);
+    if (novoTotal !== total) setParcelas(atuais => distribuirParcelas(atuais, novoTotal));
   }
 
   function atualizarLinha(chave: string, mudanca: Partial<ItemVenda>) {
@@ -171,7 +192,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
     return oferecerEnvio(dados, id);
   }
 
-  return (
+  return <>
     <dialog ref={modal} aria-labelledby="titulo-gerar-venda"
       onCancel={evento => { evento.preventDefault(); if (!enviando) fecharModal(); }}
       className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-2xl border border-line bg-surface text-foreground shadow-2xl backdrop:bg-black/55">
@@ -202,14 +223,20 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
               chave={c => c.id} rotuloOpcao={c => [c.nome, c.documento, c.telefone].filter(Boolean).join(' · ')}
               escolher={c => {
                 setContato(c);
+                setAvisoCadastro('');
                 setNome(atual => atual.trim() || c.nome);
                 setTelefone(atual => atual || mascararTelefone(c.telefone));
               }} />
             <div className="col-span-full flex flex-wrap items-center gap-3 text-sm">
               <span>Cadastro do pedido: <strong>{contato?.nome ?? 'LOJA OFICIAL'}</strong></span>
-              {contato && <button type="button" onClick={() => setContato(undefined)}
+              {contato && <button type="button" onClick={() => { setContato(undefined); setAvisoCadastro(''); }}
                 className="font-semibold text-primary-ink underline">Usar LOJA OFICIAL</button>}
+              <button type="button" onClick={() => setCadastrandoCliente(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 font-semibold text-primary-ink hover:bg-surface-hover">
+                <Plus size={16} />Cadastrar novo cliente
+              </button>
             </div>
+            {avisoCadastro && <p role="status" className="col-span-full text-sm text-success-ink">{avisoCadastro}</p>}
             <label className="grid gap-1 text-sm">Nome do comprador<input className={campo} value={nome} onChange={e => setNome(e.target.value)} maxLength={120} autoComplete="off" required /></label>
             <label className="grid gap-1 text-sm">Telefone do comprador com DDD<input className={campo} value={telefone} onChange={e => setTelefone(mascararTelefone(e.target.value))} type="tel" autoComplete="off" required /></label>
           </fieldset>
@@ -244,20 +271,30 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
           <fieldset disabled={bloqueado} className="space-y-3">
             <legend className="mb-2 font-semibold">Pagamentos</legend>
             {parcelas.map(parcela => (
-              <div key={parcela.chave} className="grid grid-cols-2 items-end gap-2 rounded-xl border border-line p-3 sm:grid-cols-[2fr_1.3fr_1fr_auto]">
+              <div key={parcela.chave} className="grid grid-cols-2 items-end gap-2 rounded-xl border border-line p-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,.75fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]">
                 <label className="col-span-2 grid gap-1 text-sm sm:col-span-1">Forma<select className={campo} required value={parcela.forma || ''} onChange={e => atualizarParcela(parcela.chave, { forma: Number(e.target.value) })}>
                   <option value="">Selecione</option>
                   {formas.map(forma => <option key={forma.id} value={forma.id}>{forma.descricao}</option>)}
                 </select></label>
-                <label className="grid gap-1 text-sm">Vencimento<input className={campo} type="date" required value={parcela.vencimento} onChange={e => atualizarParcela(parcela.chave, { vencimento: e.target.value })} /></label>
-                <label className="grid gap-1 text-sm">Valor (R$)<input className={campo} type="number" step="0.01" min="0.01" required value={parcela.valor} onChange={e => atualizarParcela(parcela.chave, { valor: Number(e.target.value) })} /></label>
-                {parcelas.length > 1 && <button type="button" aria-label="Remover parcela" onClick={() => setParcelas(atuais => atuais.filter(item => item.chave !== parcela.chave))} className="justify-self-start rounded-lg p-2.5 text-danger-ink hover:bg-danger-soft"><Trash2 size={18} /></button>}
+                <label className="grid gap-1 text-sm">Prazo (dias)<input className={campo} type="number" min="0" step="1"
+                  value={parcela.vencimento && parcela.vencimento >= dataBase ? (dataUtc(parcela.vencimento) - dataUtc(dataBase)) / milissegundosPorDia : ''}
+                  onChange={e => atualizarParcela(parcela.chave, { vencimento: vencimentoEmDias(e.target.value, hoje()) })} /></label>
+                <label className="grid gap-1 text-sm">Vencimento<input className={campo} type="date" max="9999-12-31" required value={parcela.vencimento} onChange={e => atualizarParcela(parcela.chave, { vencimento: e.target.value })} /></label>
+                <label className="grid gap-1 text-sm">Valor (R$)<input className={campo} type="number" step="0.01" min="0.01" required
+                  readOnly={parcelas.length === 1} value={parcela.valor || ''}
+                  onChange={e => {
+                    const valor = centavos(Number(e.target.value));
+                    setParcelas(atuais => distribuirParcelas(atuais, total, { chave: parcela.chave, valor }));
+                  }} /></label>
+                {parcelas.length > 1 && <button type="button" aria-label="Remover parcela"
+                  onClick={() => setParcelas(atuais => distribuirParcelas(atuais.filter(item => item.chave !== parcela.chave), total))}
+                  className="justify-self-start rounded-lg p-2.5 text-danger-ink hover:bg-danger-soft"><Trash2 size={18} /></button>}
               </div>
             ))}
             <button type="button" disabled={parcelas.length >= 12} onClick={() => {
               const chave = ++chaveParcela.current;
-              setParcelas(atuais => [...atuais, { chave, vencimento: hoje(), forma: 0, valor: Math.max(0, (total - totalParcelas) / 100) }]);
-            }} className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold text-primary-ink hover:bg-surface-hover disabled:opacity-50"><Plus size={16} />Adicionar pagamento</button>
+              setParcelas(atuais => distribuirParcelas([...atuais, { chave, vencimento: hoje(), forma: 0, valor: 0 }], total));
+            }} className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold text-primary-ink hover:bg-surface-hover disabled:opacity-50"><Plus size={16} />Adicionar parcela</button>
           </fieldset>
 
           <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-surface-muted px-4 py-3">
@@ -282,5 +319,13 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
         </footer>
       </form>
     </dialog>
-  );
+    {aberto && cadastrandoCliente && <ModalClienteBling nome={nome} telefone={telefone} fechar={() => setCadastrandoCliente(false)}
+      aoSalvar={(cadastro, existente) => {
+        setContato(cadastro);
+        setNome(cadastro.nome);
+        setTelefone(mascararTelefone(cadastro.telefone));
+        setAvisoCadastro(existente ? 'Cadastro existente selecionado pelo CPF/CNPJ.' : 'Cliente cadastrado e selecionado para a venda.');
+        setCadastrandoCliente(false);
+      }} />}
+  </>;
 }
