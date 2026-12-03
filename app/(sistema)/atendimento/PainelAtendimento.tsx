@@ -39,7 +39,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [etiquetas, setEtiquetas] = useState(etiquetasIniciais);
   const [selecionado, setSelecionado] = useState<Cliente | null>(null);
-  const fotos = useFotosContatos(clientes.map(c => c.id), selecionado?.id);
+  const { urls: fotos, informarFalha } = useFotosContatos(clientes.map(c => c.id), selecionado?.id);
   const [busca, setBusca] = useState('');
   const [carteirasAtivas, setCarteirasAtivas] = useState(carteirasIniciais);
   const [etiquetasAtivas, setEtiquetasAtivas] = useState(etiquetasSelecionadas);
@@ -341,7 +341,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
             className="ml-1 cursor-grab select-none p-1 text-muted hover:text-success-ink active:cursor-grabbing"><GripVertical size={15} aria-hidden="true" /></span>
           <button data-cliente-id={c.id} onClick={() => { setMenuConversa(null); escolher(c); }} aria-label={`Conversar com ${c.nome}${c.naoLida ? ', mensagens não lidas' : ''}`} aria-current={selecionado?.id === c.id ? 'true' : undefined}
           className="flex min-w-0 flex-1 items-center gap-3 px-4 py-4 text-left focus-visible:outline-2 focus-visible:outline-emerald-400">
-          <AvatarContato nome={c.nome} url={fotos[c.id]} />
+          <AvatarContato nome={c.nome} url={fotos[c.id]} onFalha={url => informarFalha(c.id, url)} />
           <span className="min-w-0 flex-1"><span className={`block truncate text-[15px] text-foreground ${c.naoLida ? 'font-semibold' : ''}`}>{c.nome}</span><span className="mt-1 block truncate text-xs text-muted">{c.telefone ? exibirTelefone(c.telefone) : 'Contato do WhatsApp'}</span></span>
           {c.responsavelId && <span role="img" title={`Responsável: ${c.responsavelNome || 'Atribuído'}`} aria-label={`Responsável: ${c.responsavelNome || 'Atribuído'}`} className={`shrink-0 ${c.responsavelId === usuario.id ? 'text-success-ink' : 'text-danger-ink'}`}><UserRound size={17} /></span>}
           {c.naoLida && <span role="img" aria-label="Mensagens não lidas" className="size-2.5 shrink-0 rounded-full bg-success-ink" />}

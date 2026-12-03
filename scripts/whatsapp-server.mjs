@@ -192,7 +192,7 @@ async function connect() {
       clearTimeout(readyProbe);
       update({ status: 'conectado', qr: null, numero: instance.info?.wid?.user ?? null, mensagem: null });
       if (!mensagens && state.numero) {
-        fotos = criarFotosContatos({ prisma, client: instance, ativo: () => active() && state.status === 'conectado' });
+        fotos = criarFotosContatos({ prisma, client: instance, conta: state.numero, ativo: () => active() && state.status === 'conectado' });
         void fotos.acordar();
         mensagens = criarServicoMensagens({ prisma, client: instance, conta: state.numero,
           ativo: () => active() && state.status === 'conectado', recuperar: recuperarPonte });

@@ -6,6 +6,7 @@ type Foto = { url: string | null; proxima: number; tentativas: number };
 
 export function useFotosContatos(ids: string[], idAberto?: string) {
   const cache = useRef(new Map<string, Foto>());
+  const urlsComFalha = useRef(new Map<string, string>());
   const [urls, setUrls] = useState<Record<string, string | null>>({});
   const chave = ids.join(',');
   useEffect(() => {
@@ -20,7 +21,8 @@ export function useFotosContatos(ids: string[], idAberto?: string) {
       if (!ids.length) return;
       busy = true;
       try {
-        const response = await fetch('/api/atendimento/fotos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }), signal: controller.signal });
+        const falhas = ids.filter(id => urlsComFalha.current.has(id));
+        const response = await fetch('/api/atendimento/fotos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, falhas }), signal: controller.signal });
         if (!response.ok) throw new Error('Fotos indisponíveis');
         const data = await response.json() as { fotos: { id: string; url: string | null; pendente: boolean }[] };
         const next: Record<string, string | null> = {};
@@ -29,7 +31,8 @@ export function useFotosContatos(ids: string[], idAberto?: string) {
           const tentativas = (cache.current.get(id)?.tentativas || 0) + 1;
           cache.current.set(id, { url: foto?.url || null, tentativas,
             proxima: Date.now() + (foto?.pendente ? (tentativas < 6 ? 10000 : 300000) : 1800000) });
-          next[id] = foto?.url || null;
+          if (urlsComFalha.current.get(id) !== foto?.url) urlsComFalha.current.delete(id);
+          next[id] = urlsComFalha.current.has(id) ? null : foto?.url || null;
         }
         setUrls(previous => ({ ...previous, ...next }));
       } catch {
@@ -48,5 +51,12 @@ export function useFotosContatos(ids: string[], idAberto?: string) {
     const timer = setInterval(() => void carregar(), 10000);
     return () => { observer.disconnect(); controller.abort(); clearTimeout(debounce); clearInterval(timer); };
   }, [chave, idAberto]);
-  return urls;
+  function informarFalha(id: string, url: string) {
+    const foto = cache.current.get(id);
+    if (!foto || foto.url !== url || urlsComFalha.current.get(id) === url) return;
+    urlsComFalha.current.set(id, url);
+    cache.current.set(id, { ...foto, proxima: 0, tentativas: 0 });
+    setUrls(atuais => atuais[id] === url ? { ...atuais, [id]: null } : atuais);
+  }
+  return { urls, informarFalha };
 }
