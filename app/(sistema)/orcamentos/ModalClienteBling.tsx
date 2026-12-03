@@ -2,12 +2,29 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
+import { mascararTelefone } from '@/lib/atendimento/regras';
 import { ENDERECO_EMPRESA } from '@/lib/orcamentoFormal';
 
 export type ClienteBling = { id: number; nome: string; documento: string; telefone: string };
 const campo = 'min-h-10 w-full min-w-0 rounded-lg border border-line-strong bg-surface-soft px-3 py-2 text-sm';
 const campoRotulo = 'grid gap-1 text-sm';
 const normalizarDocumento = (valor: string) => valor.replace(/[./\s-]/g, '').toUpperCase();
+const mascaraCep = (valor: string) => valor.replace(/\D/g, '').slice(0, 8).replace(/^(\d{5})(\d)/, '$1-$2');
+
+function mascararDocumento(valor: string, tipo: string) {
+  if (tipo === 'J') {
+    const partes = normalizarDocumento(valor).replace(/[^A-Z0-9]/g, '');
+    return (partes.slice(0, 12) + partes.slice(12).replace(/\D/g, '').slice(0, 2))
+      .replace(/^(.{2})(.)/, '$1.$2')
+      .replace(/^(.{6})(.)/, '$1.$2')
+      .replace(/^(.{10})(.)/, '$1/$2')
+      .replace(/^(.{15})(.)/, '$1-$2');
+  }
+  return valor.replace(/\D/g, '').slice(0, 11)
+    .replace(/^(\d{3})(\d)/, '$1.$2')
+    .replace(/^(\d{3}\.\d{3})(\d)/, '$1.$2')
+    .replace(/^(\d{3}\.\d{3}\.\d{3})(\d)/, '$1-$2');
+}
 const rotaCadastro = '/api/orcamentos/venda/cliente';
 type Consulta = { cliente?: ClienteBling; campos?: Record<string, unknown>; aviso?: string; erro?: string };
 
@@ -16,7 +33,8 @@ function preencher(form: HTMLFormElement, campos: Record<string, unknown>, antes
     const input = form.elements.namedItem(chave);
     if (!(input instanceof HTMLInputElement) || typeof valor !== 'string' || !valor.trim()) continue;
     if (antes && input.value !== antes.get(chave)) continue;
-    input.value = valor.slice(0, input.maxLength);
+    const formatado = chave === 'cep' ? mascaraCep(valor) : chave === 'telefone' ? mascararTelefone(valor) : valor;
+    input.value = formatado.slice(0, input.maxLength);
   }
 }
 
@@ -40,7 +58,7 @@ export default function ModalClienteBling({ nome, telefone, documentoInicial = '
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [tipo, setTipo] = useState(() => normalizarDocumento(documentoInicial).length > 11 ? 'J' : 'F');
-  const [documento, setDocumento] = useState(documentoInicial);
+  const [documento, setDocumento] = useState(() => mascararDocumento(documentoInicial, tipo));
   const [cep, setCep] = useState('');
   const [usouEnderecoEmpresa, setUsouEnderecoEmpresa] = useState(false);
   const [resultadoDocumento, setResultadoDocumento] = useState<Consulta & { chave: string }>();
@@ -127,14 +145,19 @@ export default function ModalClienteBling({ nome, telefone, documentoInicial = '
       </header>
       <fieldset disabled={salvando} className="space-y-4 p-5 disabled:opacity-60">
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className={campoRotulo}>Tipo de pessoa<select name="tipo" className={campo} value={tipo} onChange={e => setTipo(e.target.value)}>
+          <label className={campoRotulo}>Tipo de pessoa<select name="tipo" className={campo} value={tipo} onChange={e => {
+            setTipo(e.target.value);
+            setDocumento(mascararDocumento(documento, e.target.value));
+          }}>
             <option value="F">Pessoa física</option><option value="J">Pessoa jurídica</option>
           </select></label>
-          <label className={campoRotulo}>{tipo === 'J' ? 'CNPJ' : 'CPF'}<input name="documento" className={campo} required maxLength={24}
+          <label className={campoRotulo}>{tipo === 'J' ? 'CNPJ' : 'CPF'}<input name="documento" className={campo} required
+            inputMode={tipo === 'J' ? 'text' : 'numeric'} placeholder={tipo === 'J' ? '00.000.000/0000-00' : '000.000.000-00'}
             value={documento} onChange={e => {
               const valor = e.target.value;
-              if (/^[A-Z0-9]{12}\d{2}$/.test(normalizarDocumento(valor))) setTipo('J');
-              setDocumento(valor);
+              const tipoAtual = normalizarDocumento(valor).replace(/[^A-Z0-9]/g, '').length > 11 ? 'J' : tipo;
+              setTipo(tipoAtual);
+              setDocumento(mascararDocumento(valor, tipoAtual));
             }} /></label>
           {documentoCompleto && <div className="space-y-2 text-sm sm:col-span-2" aria-live="polite">
             {consultaDocumento?.cliente ? <>
@@ -150,7 +173,9 @@ export default function ModalClienteBling({ nome, telefone, documentoInicial = '
             </p>}
           </div>}
           <label className={campoRotulo}>{tipo === 'J' ? 'Razão social' : 'Nome completo'}<input name="nome" className={campo} required maxLength={120} defaultValue={nome} /></label>
-          <label className={campoRotulo}>Telefone com DDD<input name="telefone" type="tel" className={campo} required maxLength={24} defaultValue={telefone} /></label>
+          <label className={campoRotulo}>Telefone com DDD<input name="telefone" type="tel" className={campo} required maxLength={24}
+            placeholder="(00) 00000-0000" defaultValue={mascararTelefone(telefone)}
+            onChange={e => { e.currentTarget.value = mascararTelefone(e.currentTarget.value); }} /></label>
           <label className={campoRotulo}>E-mail (opcional)<input name="email" type="email" className={campo} maxLength={120} /></label>
           <label className={campoRotulo}>Contribuinte de ICMS<select name="indicadorIe" className={campo} value={indicador} onChange={e => setIndicador(e.target.value)}>
             <option value="9">Não contribuinte</option><option value="1">Contribuinte</option><option value="2">Isento</option>
@@ -167,8 +192,11 @@ export default function ModalClienteBling({ nome, telefone, documentoInicial = '
             }}>Usar endereço da empresa</button>
             {usouEnderecoEmpresa && <p className="mt-2 text-xs text-muted">Endereço da loja usado para cadastro. Confirme o endereço do cliente antes de usar para entrega.</p>}
           </div>
-          <label className={campoRotulo}>CEP<input name="cep" className={campo} required maxLength={9} inputMode="numeric"
-            onChange={e => setCep(e.target.value.replace(/\D/g, ''))} /></label>
+          <label className={campoRotulo}>CEP<input name="cep" className={campo} required maxLength={9} inputMode="numeric" placeholder="00000-000"
+            onChange={e => {
+              e.currentTarget.value = mascaraCep(e.currentTarget.value);
+              setCep(e.currentTarget.value.replace('-', ''));
+            }} /></label>
           <label className={campoRotulo}>UF<input name="uf" className={`${campo} uppercase`} required maxLength={2} placeholder="GO" /></label>
           {cep.length === 8 && <p role="status" className="col-span-2 text-xs text-muted">{resultadoCep?.chave === cep ? resultadoCep.mensagem : 'Consultando CEP…'}</p>}
           <label className={`${campoRotulo} col-span-2`}>Logradouro<input name="endereco" className={campo} required maxLength={120} /></label>
