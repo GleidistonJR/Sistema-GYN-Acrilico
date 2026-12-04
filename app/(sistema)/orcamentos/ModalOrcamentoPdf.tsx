@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NumericFormat } from 'react-number-format';
-import { FileDown, X } from 'lucide-react';
-import { orcamentoComoImagem } from '@/lib/orcamentoImagem';
+import { FileDown, ImagePlus, X } from 'lucide-react';
 import type { ItemOrcamento } from './utils/constants';
 import { buscarVendedorPdf } from './actions';
-import { formularioInicial, itensParaPdf, totaisOrcamento, validarOrcamentoFormal, type FormularioOrcamento } from '@/lib/orcamentoFormal';
+import { formularioInicial, itensParaPdf, LIMITE_IMAGEM_ORCAMENTO, TIPOS_IMAGEM_ORCAMENTO, totaisOrcamento, validarOrcamentoFormal, type FormularioOrcamento } from '@/lib/orcamentoFormal';
 
 interface Props {
   isOpen: boolean;
@@ -23,11 +22,13 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState('');
   const [mensagem, setMensagem] = useState('');
-  const [imagemPronta, setImagemPronta] = useState<Blob | null>(null);
+  const [imagem, setImagem] = useState<{ arquivo: Blob; url: string } | null>(null);
+  const seletorImagem = useRef<HTMLInputElement>(null);
+  const menuImagem = useRef<HTMLDetailsElement>(null);
   const itensPdf = itensParaPdf(itens);
   const totais = totaisOrcamento(itensPdf, formulario.desconto, formulario.frete, formulario.entradaPercentual);
 
-  useEffect(() => { setImagemPronta(null); }, [itens]);
+  useEffect(() => () => { if (imagem) URL.revokeObjectURL(imagem.url); }, [imagem]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -51,7 +52,6 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
       aoEditarCliente(campo, valor);
     }
     setMensagem('');
-    setImagemPronta(null);
   }
 
   function baixar(arquivo: Blob, extensao: string) {
@@ -67,8 +67,14 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
 
   async function solicitarPdf() {
     const dados = validarOrcamentoFormal({ ...formulario, itens: itensPdf });
+    const form = new FormData();
+    if (imagem) {
+      form.append('orcamento', JSON.stringify(dados));
+      form.append('imagem', imagem.arquivo, 'imagem-exemplo');
+    }
     const resposta = await fetch('/api/orcamentos/pdf', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados),
+      method: 'POST',
+      ...(imagem ? { body: form } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) }),
     });
     if (!resposta.ok) {
       const erroResposta = await resposta.json();
@@ -77,37 +83,29 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
     return resposta.blob();
   }
 
-  async function copiarImagem() {
-    if (gerando) return;
-    setGerando(true);
+  function anexarImagem(arquivo: Blob) {
     setErro('');
-    setMensagem('Preparando imagem do orçamento...');
-    setImagemPronta(null);
-    const promessa = solicitarPdf().then(orcamentoComoImagem).then(blob => {
-      setImagemPronta(blob);
-      return blob;
-    });
-    // Passing a promise preserves the initial user gesture on browsers that require it.
-    const podeCopiar = window.isSecureContext && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined';
+    setMensagem('');
+    if (!TIPOS_IMAGEM_ORCAMENTO.includes(arquivo.type) || !arquivo.size || arquivo.size > LIMITE_IMAGEM_ORCAMENTO) {
+      setErro('Use uma imagem PNG, JPG ou WebP de até 5 MB.');
+      return;
+    }
+    setImagem({ arquivo, url: URL.createObjectURL(arquivo) });
+    if (menuImagem.current) menuImagem.current.open = false;
+  }
+
+  async function colarImagem() {
     try {
-      const copia = podeCopiar ? navigator.clipboard.write([new ClipboardItem({ 'image/png': promessa })]) : null;
-      if (copia) {
-        await copia;
-        setMensagem('Imagem copiada! Cole na conversa do WhatsApp com Ctrl+V.');
-      } else {
-        await promessa;
-        setMensagem('Imagem pronta. Este navegador não permite copiar imagens; use Baixar imagem para enviar pelo WhatsApp.');
+      for (const item of await navigator.clipboard.read()) {
+        const tipo = item.types.find(tipo => TIPOS_IMAGEM_ORCAMENTO.includes(tipo));
+        if (tipo) {
+          anexarImagem(await item.getType(tipo));
+          return;
+        }
       }
+      setErro('Copie uma imagem antes de colar.');
     } catch {
-      try {
-        await promessa;
-        setMensagem('O navegador bloqueou a cópia. Use Baixar imagem para salvar e enviar pelo WhatsApp.');
-      } catch (error) {
-        setMensagem('');
-        setErro(error instanceof Error ? error.message : 'Não foi possível gerar a imagem.');
-      }
-    } finally {
-      setGerando(false);
+      setErro('Use Ctrl+V dentro do orçamento ou escolha Anexar arquivo.');
     }
   }
 
@@ -131,7 +129,13 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <section role="dialog" aria-modal="true" aria-labelledby="titulo-orcamento-pdf" className="modal-panel w-full max-w-3xl rounded-xl bg-surface shadow-xl">
+      <section role="dialog" aria-modal="true" aria-labelledby="titulo-orcamento-pdf" className="modal-panel w-full max-w-3xl rounded-xl bg-surface shadow-xl"
+        onPaste={event => {
+          const arquivo = Array.from(event.clipboardData.files).find(file => file.type.startsWith('image/'));
+          if (!arquivo || gerando) return;
+          event.preventDefault();
+          anexarImagem(arquivo);
+        }}>
         <div className="flex items-center justify-between gap-3 border-b p-4 sm:px-6">
           <div>
             <h2 id="titulo-orcamento-pdf" className="text-lg font-bold text-primary-ink">Orçamento formal em PDF</h2>
@@ -180,12 +184,28 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
               <p className="flex flex-wrap justify-between gap-2"><span>Entrada ({formulario.entradaPercentual}%)</span><strong>{moeda(totais.entrada)}</strong></p>
               <p className="flex flex-wrap justify-between gap-2"><span>Saldo na retirada</span><strong>{moeda(totais.saldo)}</strong></p>
             </div>
+            {imagem && <div className="flex items-center gap-3 rounded-lg border border-line p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={imagem.url} alt="Imagem de exemplo do material" className="h-16 w-24 rounded object-contain" />
+              <span className="flex-1 text-sm">Imagem de exemplo</span>
+              <button type="button" onClick={() => { setImagem(null); setErro(''); setMensagem(''); }} className="text-sm text-danger-ink">Remover</button>
+            </div>}
             {erro && <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">{erro}</p>}
             {mensagem && <p role="status" className="rounded-lg bg-success-soft p-3 text-sm text-success-ink">{mensagem}</p>}
             <div className="flex flex-wrap justify-end gap-3 border-t pt-4">
               <button type="button" onClick={onClose} className="min-h-11 rounded-lg bg-surface-muted px-4 py-2 font-semibold text-secondary">Fechar</button>
-              <button type="button" onClick={copiarImagem} disabled={itens.length === 0} className="min-h-11 rounded-lg border border-line-strong px-4 py-2 font-semibold text-secondary disabled:opacity-50">Copiar imagem</button>
-              {imagemPronta && <button type="button" onClick={() => baixar(imagemPronta, 'png')} className="min-h-11 rounded-lg border border-line-strong px-4 py-2 font-semibold text-secondary">Baixar imagem</button>}
+              <input hidden ref={seletorImagem} type="file" accept={TIPOS_IMAGEM_ORCAMENTO.join(',')} onChange={event => {
+                const arquivo = event.target.files?.[0];
+                event.target.value = '';
+                if (arquivo) anexarImagem(arquivo);
+              }} />
+              <details ref={menuImagem} className="relative">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-line-strong px-4 py-2 font-semibold text-secondary [&::-webkit-details-marker]:hidden"><ImagePlus size={18} />Colar ou anexar imagem</summary>
+                <div className="absolute bottom-full right-0 z-10 mb-1 grid w-full gap-1 rounded-lg border border-line bg-surface p-1 shadow-lg">
+                  <button type="button" onClick={() => void colarImagem()} className="rounded p-2 text-left text-sm hover:bg-surface-muted">Colar imagem</button>
+                  <button type="button" onClick={() => seletorImagem.current?.click()} className="rounded p-2 text-left text-sm hover:bg-surface-muted">Anexar arquivo</button>
+                </div>
+              </details>
               <button type="submit" disabled={itens.length === 0} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 font-semibold text-white hover:bg-primary-hover disabled:opacity-50"><FileDown size={18} />{gerando ? 'Processando...' : 'Baixar PDF'}</button>
             </div>
           </fieldset>

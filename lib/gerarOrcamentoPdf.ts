@@ -7,7 +7,7 @@ const ink = rgb(0.20, 0.20, 0.20), muted = rgb(0.40, 0.40, 0.40), light = rgb(0.
 const moeda = (valor: number) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataBr = (valor: string) => valor.split('-').reverse().join('/');
 
-export async function gerarOrcamentoPdf(dados: OrcamentoFormal, logo: Uint8Array) {
+export async function gerarOrcamentoPdf(dados: OrcamentoFormal, logo: Uint8Array, imagemExemplo?: Uint8Array) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Orçamento ${dados.referencia} - GYN Acrílico`);
   pdf.setAuthor('GYN Acrílico');
@@ -126,6 +126,17 @@ export async function gerarOrcamentoPdf(dados: OrcamentoFormal, logo: Uint8Array
   y += 16;
   espaco(160);
   const xTotal = 313, wTotal = 240;
+  if (imagemExemplo) {
+    const imagem = await pdf.embedJpg(imagemExemplo);
+    const larguraUtil = xTotal - A4.margem - 20;
+    const { width, height } = imagem.scaleToFit(larguraUtil, 111);
+    pagina.drawImage(imagem, {
+      x: A4.margem + (larguraUtil - width) / 2,
+      y: A4.altura - y - (111 + height) / 2,
+      width, height,
+    });
+    texto('Imagem de exemplo', A4.margem + (larguraUtil - regular.widthOfTextAtSize('Imagem de exemplo', 8)) / 2, y + 116, 8, regular, muted);
+  }
   for (const [nome, valor] of [['Subtotal dos itens', totais.subtotal], ['Desconto', totais.desconto ? -totais.desconto : 0], ['Frete / entrega', totais.frete]] as const) {
     texto(nome, xTotal + 12, y, 9, regular, muted);
     direita(moeda(valor), xTotal + wTotal - 12, y, 9, regular, ink, 115);

@@ -1,6 +1,9 @@
 import type { ItemOrcamento } from '@/app/(sistema)/orcamentos/utils/constants';
 import { nomeItem } from '@/app/(sistema)/orcamentos/utils/nomeItem';
 
+export const LIMITE_IMAGEM_ORCAMENTO = 5 * 1024 * 1024;
+export const TIPOS_IMAGEM_ORCAMENTO = ['image/png', 'image/jpeg', 'image/webp'];
+
 export interface ItemFormal {
   descricao: string;
   quantidade: number;
