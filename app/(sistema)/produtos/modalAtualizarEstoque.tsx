@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { NumericFormat } from 'react-number-format';
+import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import { atualizarEstoqueProduto } from './actions';
 import type { Produto } from './page';
 
@@ -17,6 +18,7 @@ export default function ModalEstoque({ produto, onClose, onSalvar, administrador
     const [estoquePadrao, setEstoquePadrao] = useState(produto.estoquePadrao ?? 0);
     const [salvando, setSalvando] = useState(false);
     const [erro, setErro] = useState('');
+    const cliqueFora = useCliqueForaModal<HTMLDivElement>(() => { if (!salvando) onClose(); });
 
     // Esc fecha o modal
     useEffect(() => {
@@ -49,7 +51,7 @@ export default function ModalEstoque({ produto, onClose, onSalvar, administrador
     return (
         <div
             className="fixed inset-0 z-[60] flex items-center justify-center bg-black/25 p-4"
-            onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+            {...cliqueFora}
         >
             <form
                 onSubmit={handleSubmit}

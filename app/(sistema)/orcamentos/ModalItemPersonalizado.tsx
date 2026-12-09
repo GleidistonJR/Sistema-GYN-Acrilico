@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { NumericFormat } from 'react-number-format';
 import { X } from 'lucide-react';
+import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import type { ItemOrcamento } from './utils/constants';
 import { formatarMoeda } from './utils/formatarMoeda';
 
@@ -17,6 +18,7 @@ export default function ModalItemPersonalizado({ item, onClose, onSalvar }: Prop
   const [valor, setValor] = useState<number | undefined>(item?.valorMaterial);
   const [quantidade, setQuantidade] = useState<number | undefined>(item?.quantidade ?? 1);
   const [erro, setErro] = useState('');
+  const cliqueFora = useCliqueForaModal<HTMLDivElement>(onClose);
 
   useEffect(() => {
     const fechar = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -34,7 +36,7 @@ export default function ModalItemPersonalizado({ item, onClose, onSalvar }: Prop
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" {...cliqueFora}>
       <section role="dialog" aria-modal="true" aria-labelledby="titulo-item-personalizado" className="modal-panel w-full max-w-md rounded-xl bg-surface shadow-xl">
         <div className="flex items-center justify-between gap-3 border-b border-line p-4">
           <h2 id="titulo-item-personalizado" className="font-bold text-lg text-primary-ink">{item ? 'Editar item personalizado' : 'Adicionar item personalizado'}</h2>

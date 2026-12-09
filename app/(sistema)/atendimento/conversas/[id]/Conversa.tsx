@@ -7,6 +7,7 @@ import AvatarContato from '../../AvatarContato';
 import EtiquetasCliente from '../../EtiquetasCliente';
 import Formulario from '../../Formulario';
 import { exibirTelefone } from '@/lib/atendimento/regras';
+import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import GravarAudio from './GravarAudio';
 import AnexoMensagem from './AnexoMensagem';
 import MenuTextosRapidos from './MenuTextosRapidos';
@@ -45,6 +46,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
 }) {
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
   const dialogoFoto = useRef<HTMLDialogElement>(null);
+  const cliqueForaDaFoto = useCliqueForaModal<HTMLDialogElement>(dialogo => dialogo.close());
   const [fotoExpandida, setFotoExpandida] = useState(false);
   const [fotoIndisponivel, setFotoIndisponivel] = useState<string | null>(null);
   const [texto, setTexto] = useState('');
@@ -517,7 +519,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
       </div>
     </header>
     <dialog ref={dialogoFoto} aria-label={`Foto de ${cliente.nome}`} onClose={() => setFotoExpandida(false)}
-      onClick={evento => { if (evento.target === evento.currentTarget) evento.currentTarget.close(); }}
+      {...cliqueForaDaFoto}
       className="m-auto w-[min(90vw,30rem)] rounded-xl bg-surface p-3 text-foreground shadow-xl backdrop:bg-black/75">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="min-w-0 truncate text-sm font-semibold">{cliente.nome}</p>

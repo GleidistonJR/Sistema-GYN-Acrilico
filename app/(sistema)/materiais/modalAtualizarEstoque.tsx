@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { NumericFormat } from 'react-number-format';
+import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import { atualizarEstoque } from './actions';
 import type { Material } from './page';
 
@@ -17,6 +18,7 @@ export default function ModalEstoque({ material, onClose, onSalvar, administrado
     const [estoquePadrao, setEstoquePadrao] = useState(0);
     const [salvando, setSalvando] = useState(false);
     const [erro, setErro] = useState('');
+    const cliqueFora = useCliqueForaModal<HTMLDivElement>(() => { if (!salvando) onClose(); });
 
     // Preenche com o estoque atual sempre que abrir para outro material
     useEffect(() => {
@@ -66,7 +68,7 @@ export default function ModalEstoque({ material, onClose, onSalvar, administrado
     return (
         <div
             className="fixed inset-0 z-[60] flex items-center justify-center bg-black/25 p-4"
-            onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+            {...cliqueFora}
         >
             <form
                 onSubmit={handleSubmit}

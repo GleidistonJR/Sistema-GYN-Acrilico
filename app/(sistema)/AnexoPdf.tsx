@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
+import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import CartaoArquivo from './CartaoArquivo';
 import BaixarAnexo from './BaixarAnexo';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
@@ -44,6 +45,7 @@ export default function AnexoPdf({ url, nome, urlVisualizacao = url, sobDemanda 
 }) {
   const cartao = useRef<HTMLDivElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
+  const cliqueFora = useCliqueForaModal<HTMLDialogElement>(dialogo => dialogo.close());
   const [visivel, setVisivel] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [pagina, setPagina] = useState(1);
@@ -109,9 +111,7 @@ export default function AnexoPdf({ url, nome, urlVisualizacao = url, sobDemanda 
         setDocumento(undefined);
         setFalhou(false);
       }
-    }} onClick={event => {
-      if (event.target === event.currentTarget) event.currentTarget.close();
-    }} className="m-auto w-[min(94vw,56rem)] rounded-xl bg-surface text-foreground backdrop:bg-black/80">
+    }} {...cliqueFora} className="m-auto w-[min(94vw,56rem)] rounded-xl bg-surface text-foreground backdrop:bg-black/80">
       <div className="flex max-h-[92dvh] flex-col">
         <header className="flex flex-wrap items-center gap-3 border-b border-foreground/15 px-4 py-3">
           <p className="min-w-0 flex-1 break-all text-sm font-semibold">{nome}</p>

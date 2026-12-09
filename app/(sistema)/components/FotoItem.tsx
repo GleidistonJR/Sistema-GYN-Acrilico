@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Camera, Pencil, X } from 'lucide-react';
+import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import { urlFoto, type FotoResumo } from '@/lib/fotoItem';
 import CampoFoto from './CampoFoto';
 import { salvarFotoItem } from './fotoItemActions';
@@ -15,6 +16,7 @@ export default function FotoItem({ tipo, itemId, foto, nome, aoSalvar }: {
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const emCurso = useRef(false);
+  const cliqueFora = useCliqueForaModal<HTMLDialogElement>(dialogo => { if (!emCurso.current) dialogo.close(); });
   const titulo = useId();
   const [aberta, setAberta] = useState(false);
   const [editando, setEditando] = useState(false);
@@ -61,7 +63,7 @@ export default function FotoItem({ tipo, itemId, foto, nome, aoSalvar }: {
     </button>
     <dialog ref={dialogo} aria-labelledby={titulo} onClose={() => setAberta(false)}
       onCancel={event => { if (emCurso.current) event.preventDefault(); }}
-      onClick={event => { if (event.target === event.currentTarget && !emCurso.current) event.currentTarget.close(); }}
+      {...cliqueFora}
       className="modal-panel m-auto w-[min(94vw,640px)] rounded-xl border border-line bg-surface text-foreground shadow-xl backdrop:bg-black/70">
       {aberta && <div className="p-4">
         <div className="mb-3 flex items-center justify-between gap-3">

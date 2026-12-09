@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import AnexoPdf from '../../../AnexoPdf';
 import CartaoArquivo from '../../../CartaoArquivo';
 
@@ -10,6 +11,7 @@ export default function AnexoMensagem({ id, midia, baixar, baixando }: {
   id: string; midia: Midia; baixar: () => void; baixando: boolean;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
+  const cliqueFora = useCliqueForaModal<HTMLDialogElement>(dialogo => dialogo.close());
   const playerAudio = useRef<HTMLAudioElement>(null);
   const [aberto, setAberto] = useState(false);
   const [originalCarregado, setOriginalCarregado] = useState(false);
@@ -71,9 +73,8 @@ export default function AnexoMensagem({ id, midia, baixar, baixando }: {
       void player?.play().catch(() => {});
     }} className="mt-1 block text-xs font-semibold underline">Tentar novamente</button>}
 
-    {imagem && <dialog ref={modal} aria-label={`Imagem ampliada: ${midia.nome}`} onClose={() => setAberto(false)} onClick={event => {
-      if (event.target === event.currentTarget) event.currentTarget.close();
-    }} className="m-auto max-h-[94dvh] max-w-[94vw] rounded-xl bg-surface p-3 text-foreground backdrop:bg-black/80">
+    {imagem && <dialog ref={modal} aria-label={`Imagem ampliada: ${midia.nome}`} onClose={() => setAberto(false)}
+      {...cliqueFora} className="m-auto max-h-[94dvh] max-w-[94vw] rounded-xl bg-surface p-3 text-foreground backdrop:bg-black/80">
       <div className="mb-2 flex flex-wrap items-center justify-end gap-4">
         <button type="button" autoFocus onClick={() => modal.current?.close()} className="rounded-md bg-foreground/10 px-3 py-1 text-sm font-semibold">Fechar</button>
       </div>
