@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronDown, Download, Forward, UserPlus, UserMinus, Paperclip, Send, RefreshCw, MoreVertical, Reply, Trash2, Tags, X } from 'lucide-react';
+import { ArrowLeft, Calculator, ChevronDown, Download, Forward, Menu, ShoppingCart, UserPlus, UserMinus, Paperclip, Send, RefreshCw, MoreVertical, Reply, Trash2, Tags, X } from 'lucide-react';
 import BaixarAnexo from '../../../BaixarAnexo';
 import AvatarContato from '../../AvatarContato';
 import EtiquetasCliente from '../../EtiquetasCliente';
@@ -30,7 +30,7 @@ function TextoMensagem({ texto }: { texto: string }) {
   return assinatura ? <><strong>{assinatura[1]}</strong>{texto.length > assinatura[0].length && <><br />{texto.slice(assinatura[0].length)}</>}</> : <>{texto}</>;
 }
 
-export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVoltar, onDetalhes, onLida, onAtribuir, onRenomear }: {
+export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVoltar, onDetalhes, onLida, onAtribuir, onRenomear, onOrcamento, onVenda, onClientes, clientesExpandidos }: {
   cliente: { id: string; nome: string; telefone: string | null; responsavelId: string | null };
   fotoUrl?: string | null;
   usuario: { id: string; role: string };
@@ -38,6 +38,10 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
   onAtribuir: (acao: 'assumir' | 'desatribuir' | 'transferir', destino?: Operador) => Promise<void>;
   onRenomear: (nome: string) => void;
   onVoltar: () => void; onDetalhes: () => void; onLida: (id: string) => void;
+  onOrcamento: () => void;
+  onVenda: () => void;
+  onClientes?: () => void;
+  clientesExpandidos: boolean;
 }) {
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
   const dialogoFoto = useRef<HTMLDialogElement>(null);
@@ -351,6 +355,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
     const colar = (event: ClipboardEvent) => {
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
       const target = event.target;
+      if (target instanceof HTMLElement && target.closest('[data-painel-comercial]')) return;
       if (target instanceof HTMLElement && target !== entradaTexto.current && target.closest('input, textarea, [contenteditable]')) return;
       const clipboard = event.clipboardData;
       if (!clipboard) return;
@@ -438,6 +443,8 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
       if (event.key === 'Escape' && menuCliente) fecharMenuCliente();
     }} className="relative z-20 flex min-h-[72px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-2 sm:px-6">
       <div className="flex min-w-0 items-center gap-1 sm:gap-3"><button onClick={onVoltar} aria-label="Voltar aos clientes" className="shrink-0 rounded-lg p-2 hover:bg-foreground/5 md:hidden"><ArrowLeft size={20} /></button>
+        {onClientes && <button type="button" onClick={onClientes} aria-label={clientesExpandidos ? 'Recolher lista de clientes' : 'Abrir lista de clientes'}
+          aria-expanded={clientesExpandidos} className="shrink-0 rounded-lg p-2 hover:bg-foreground/5"><Menu size={20} /></button>}
         {fotoUrl ? <button type="button" aria-label={`Ampliar foto de ${cliente.nome}`} onClick={() => {
           setFotoIndisponivel(null); setFotoExpandida(true); dialogoFoto.current?.showModal();
         }} className="shrink-0 cursor-zoom-in rounded-full focus-visible:outline-2 focus-visible:outline-emerald-400">
@@ -465,7 +472,11 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           </div>}
         </div>
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-1">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+        <button type="button" onClick={onOrcamento} aria-label="Orçar" title="Orçar"
+          className="flex items-center gap-1 rounded-lg border border-line p-2 text-secondary hover:bg-surface-muted"><Calculator size={17} /><span className="hidden text-xs xl:inline">Orçar</span></button>
+        <button type="button" onClick={onVenda} aria-label="Gerar venda" title="Gerar venda"
+          className="flex items-center gap-1 rounded-lg border border-line p-2 text-primary-ink hover:bg-surface-muted"><ShoppingCart size={17} /><span className="hidden text-xs xl:inline">Gerar venda</span></button>
         <button type="button" aria-label="Etiquetas do cliente" aria-expanded={menuCliente === 'etiquetas'} title="Etiquetas do cliente"
           onClick={event => void abrirEtiquetas(event.currentTarget)}
           className="flex items-center gap-1 rounded-lg border border-line p-2 text-secondary hover:bg-surface-muted">

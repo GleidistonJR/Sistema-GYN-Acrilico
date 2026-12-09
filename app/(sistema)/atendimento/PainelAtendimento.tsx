@@ -11,8 +11,12 @@ import { alterarAtendimento } from './actions';
 import AvatarContato from './AvatarContato';
 import { useFotosContatos } from './useFotosContatos';
 import { exibirTelefone, mascararTelefone } from '@/lib/atendimento/regras';
+import type { ItemOrcamento } from '../orcamentos/utils/constants';
 
 const Conversa = dynamic(() => import('./conversas/[id]/Conversa'), { loading: () => <div className="flex h-full items-center justify-center text-sm text-subtle">Abrindo conversa…</div> });
+const CalculadorChapa = dynamic(() => import('../orcamentos/CalculadorChapa'));
+const ModalGerarVenda = dynamic(() => import('../orcamentos/ModalGerarVenda'));
+type Comprador = { clienteNome: string; clienteContato: string; clienteDocumento: string };
 type Cliente = { id: string; nome: string; telefone: string | null; responsavelId: string | null; naoLida: boolean; responsavelNome?: string | null; fixado?: boolean };
 type Etiqueta = { id: string; nome: string };
 type Detalhes = { cliente: Omit<Cliente, 'naoLida'>; etiquetas: Etiqueta[]; selecionadas: string[]; operadores: { id: string; nome: string }[] };
@@ -39,6 +43,10 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [etiquetas, setEtiquetas] = useState(etiquetasIniciais);
   const [selecionado, setSelecionado] = useState<Cliente | null>(null);
+  const [painelComercial, setPainelComercial] = useState<'orcamento' | 'venda' | null>(null);
+  const [listaExpandida, setListaExpandida] = useState(false);
+  const [orcamentoIniciado, setOrcamentoIniciado] = useState(false);
+  const [venda, setVenda] = useState<{ itens: ItemOrcamento[]; comprador: Comprador; versao: number } | null>(null);
   const { urls: fotos, informarFalha } = useFotosContatos(clientes.map(c => c.id), selecionado?.id);
   const [busca, setBusca] = useState('');
   const [carteirasAtivas, setCarteirasAtivas] = useState(carteirasIniciais);
@@ -66,6 +74,9 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const busy = useRef<string | null>(null);
   const pending = useRef(false);
   const selectedId = selecionado?.id;
+  const comprador = selecionado ? {
+    clienteNome: selecionado.nome, clienteContato: selecionado.telefone ?? '', clienteDocumento: '',
+  } : null;
   const chaveFiltros = `atendimento:filtros:${usuario.id}`;
   const carteiras = [
     { id: 'meus', nome: 'Meus clientes' },
@@ -99,10 +110,32 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const escolher = useCallback((cliente: Cliente | null) => {
     entrada.current = undefined;
     setSelecionado(cliente);
+    if (cliente?.id !== selectedId) {
+      setPainelComercial(null);
+      setListaExpandida(false);
+      setOrcamentoIniciado(false);
+      setVenda(null);
+    }
     const url = new URL(window.location.href);
     if (cliente) url.searchParams.set('cliente', cliente.id); else url.searchParams.delete('cliente');
     window.history.replaceState(null, '', url);
-  }, []);
+  }, [selectedId]);
+
+  function abrirOrcamento() {
+    setOrcamentoIniciado(true);
+    setPainelComercial('orcamento');
+    setListaExpandida(false);
+  }
+
+  function abrirVenda(itens?: ItemOrcamento[], cliente = comprador) {
+    if (!cliente) return;
+    if (itens && venda && !window.confirm('Substituir o rascunho de venda pelos itens deste orçamento?')) return;
+    if (itens || !venda) {
+      setVenda({ itens: itens ?? [], comprador: cliente, versao: (venda?.versao ?? 0) + 1 });
+    }
+    setPainelComercial('venda');
+    setListaExpandida(false);
+  }
   const abrirClienteCriado = useCallback(({ clienteCriadoId }: Awaited<ReturnType<typeof alterarAtendimento>>) => {
     if (!clienteCriadoId) return;
     const url = new URL(window.location.href);
@@ -300,7 +333,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   }
 
   return <div className="flex h-[calc(100dvh-4rem)] min-h-0 overflow-hidden bg-background text-foreground">
-    <aside aria-label="Lista de clientes" className={`${selecionado ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col border-r border-line bg-background md:w-[320px] lg:w-[360px] xl:w-[390px]`}>
+    <aside aria-label="Lista de clientes" className={`${!selecionado ? 'flex' : painelComercial ? listaExpandida ? 'hidden lg:flex' : 'hidden' : 'hidden md:flex'} w-full shrink-0 flex-col border-r border-line bg-background md:w-[320px] lg:w-[360px] xl:w-[390px]`}>
       <div className="flex h-[72px] shrink-0 items-center justify-between px-5"><h1 className="text-xl font-semibold tracking-tight">Atendimento</h1>
         <div className="flex items-center gap-2"><span title={online ? 'Atualização em tempo real ativa' : 'Reconectando atualização automática'} className={`size-2 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} aria-label={online ? 'Tempo real ativo' : 'Reconectando'} />
           <button onClick={() => setModal('cliente')} title="Novo cliente" aria-label="Novo cliente" className="rounded-full bg-chat-action p-2 text-white hover:bg-emerald-800"><Plus size={20} /></button></div>
@@ -411,11 +444,32 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
         {usuario.role === 'ADMIN' && <div className="flex gap-2"><button onClick={() => setModal('etiqueta')} aria-label="Gerenciar etiquetas" title="Gerenciar etiquetas" className="rounded p-2 hover:bg-foreground/5"><Tags size={18} /></button><Link href="/atendimento/conexao" aria-label="Conexão WhatsApp" title="Conexão WhatsApp" className="rounded p-2 hover:bg-foreground/5"><Settings2 size={18} /></Link></div>}
       </div>
     </aside>
-    <main className={`${selecionado ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>
+    <main className={`${painelComercial ? 'hidden lg:flex' : selecionado ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>
       {selecionado ? <Conversa key={selecionado.id} cliente={selecionado} fotoUrl={fotos[selecionado.id]} usuario={usuario}
         operadores={responsaveis} onAtribuir={alterarResponsabilidade} onRenomear={nome => atualizarNome(selecionado.id, nome)}
-        onVoltar={() => escolher(null)} onDetalhes={() => abrirDetalhes(selecionado.id)} onLida={marcarLida} /> : <div className="flex h-full flex-col items-center justify-center border-b-4 border-chat-action bg-surface-soft p-8 text-center"><div className="mb-6 rounded-full bg-surface-muted p-7"><MessageCircle size={56} strokeWidth={1.2} className="text-chat-action" /></div><h2 className="text-2xl font-light text-foreground">Suas conversas, em um só lugar</h2><p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">Selecione um cliente à esquerda para conversar.<br />A bolinha verde indica mensagens ainda não visualizadas.</p></div>}
+        onVoltar={() => escolher(null)} onDetalhes={() => abrirDetalhes(selecionado.id)} onLida={marcarLida}
+        onOrcamento={abrirOrcamento} onVenda={() => abrirVenda()}
+        onClientes={painelComercial ? () => setListaExpandida(atual => !atual) : undefined}
+        clientesExpandidos={listaExpandida} /> : <div className="flex h-full flex-col items-center justify-center border-b-4 border-chat-action bg-surface-soft p-8 text-center"><div className="mb-6 rounded-full bg-surface-muted p-7"><MessageCircle size={56} strokeWidth={1.2} className="text-chat-action" /></div><h2 className="text-2xl font-light text-foreground">Suas conversas, em um só lugar</h2><p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">Selecione um cliente à esquerda para conversar.<br />A bolinha verde indica mensagens ainda não visualizadas.</p></div>}
     </main>
+    {selecionado && comprador && (orcamentoIniciado || venda) && <section key={selecionado.id} aria-label="Orçamento e venda" data-painel-comercial
+      className={`${painelComercial ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col border-l border-line bg-surface`}>
+      <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2 text-sm">
+        <button type="button" aria-pressed={painelComercial === 'orcamento'} onClick={abrirOrcamento}
+          className="rounded-lg px-3 py-2 hover:bg-surface-muted aria-pressed:bg-surface-muted aria-pressed:font-semibold">Orçamento</button>
+        <button type="button" aria-pressed={painelComercial === 'venda'} onClick={() => abrirVenda()}
+          className="rounded-lg px-3 py-2 hover:bg-surface-muted aria-pressed:bg-surface-muted aria-pressed:font-semibold">Venda</button>
+        <button type="button" onClick={() => setPainelComercial(null)} aria-label="Voltar à conversa" title="Voltar à conversa"
+          className="ml-auto rounded-lg p-2 hover:bg-surface-muted"><X size={18} /></button>
+      </div>
+      {orcamentoIniciado && <div hidden={painelComercial !== 'orcamento'} className="min-h-0 flex-1 overflow-y-auto">
+        <CalculadorChapa clienteInicial={comprador} aoGerarVenda={abrirVenda} />
+      </div>}
+      {venda && <div hidden={painelComercial !== 'venda'} className="min-h-0 flex-1 overflow-y-auto">
+        <ModalGerarVenda key={venda.versao} itens={venda.itens} cliente={venda.comprador} emPainel aberto={painelComercial === 'venda'}
+          fechar={() => setPainelComercial(null)} novaVenda={() => setVenda(atual => atual && ({ ...atual, versao: atual.versao + 1 }))} />
+      </div>}
+    </section>}
     {modal && <Dialogo titulo={modal === 'apelido' ? 'Meu apelido' : modal === 'cliente' ? 'Novo cliente' : modal === 'etiqueta' ? 'Gerenciar etiquetas' : modal === 'excluir' ? 'Excluir conversa' : 'Organizar cliente'} fechar={() => setModal(null)}>
       {modal === 'excluir' && clienteParaExcluir && <Formulario acao="excluirConversa" clienteId={clienteParaExcluir.id}
         botao="Excluir conversa" aoSalvar={concluirExclusao}>

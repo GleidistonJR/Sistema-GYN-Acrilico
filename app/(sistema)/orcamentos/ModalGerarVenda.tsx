@@ -83,11 +83,12 @@ function BuscaBling<T>({ tipo, rotulo, ativo, escolher, rotuloOpcao, chave }: {
   </div>;
 }
 
-export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, cliente }: {
+export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, cliente, emPainel = false }: {
   itens: ItemOrcamento[];
   aberto: boolean;
   fechar: (preservar: boolean) => void;
   novaVenda?: () => void;
+  emPainel?: boolean;
   cliente: { clienteNome: string; clienteContato: string; clienteDocumento?: string };
 }) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -100,7 +101,9 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
   const [cadastrandoCliente, setCadastrandoCliente] = useState(false);
   const [avisoCadastro, setAvisoCadastro] = useState('');
   const [telefone, setTelefone] = useState(() => /^[+\d\s().-]+$/.test(cliente.clienteContato) ? mascararTelefone(cliente.clienteContato) : '');
-  const [linhas, setLinhas] = useState<ItemVenda[]>(() => itensParaPdf(itens).map((item, index) => ({
+  const [linhas, setLinhas] = useState<ItemVenda[]>(() => emPainel && !itens.length
+    ? [{ chave: 'inicial', sku: '', material: '', editando: false, quantidade: 1, valorUnitario: 0 }]
+    : itensParaPdf(itens).map((item, index) => ({
     chave: itens[index].id, sku: '', material: '', editando: false,
     quantidade: item.quantidade, valorUnitario: centavos(item.valorUnitario) / 100,
   })));
@@ -120,7 +123,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
   const dataBase = hoje();
 
   useEffect(() => {
-    if (aberto && !modal.current?.open) modal.current?.showModal();
+    if (aberto && !emPainel && !modal.current?.open) modal.current?.showModal();
     if (!aberto && modal.current?.open) modal.current.close();
     if (!aberto) return;
     const controller = new AbortController();
@@ -135,7 +138,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
         if (!controller.signal.aborted) setErroConexao('Não foi possível consultar a integração. Reabra a janela para tentar novamente.');
       });
     return () => controller.abort();
-  }, [aberto]);
+  }, [aberto, emPainel]);
 
   function atualizarLinhas(atualizadas: ItemVenda[]) {
     setLinhas(atualizadas);
@@ -192,11 +195,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
     return oferecerEnvio(dados, id);
   }
 
-  return <>
-    <dialog ref={modal} aria-labelledby="titulo-gerar-venda"
-      onCancel={evento => { evento.preventDefault(); if (!enviando) fecharModal(); }}
-      className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-2xl border border-line bg-surface text-foreground shadow-2xl backdrop:bg-black/55">
-      <form onSubmit={enviar}>
+  const formulario = <form onSubmit={enviar}>
         <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line bg-surface px-5 py-4">
           <div>
             <h2 id="titulo-gerar-venda" className="text-xl font-bold">Gerar venda</h2>
@@ -271,8 +270,8 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
           <fieldset disabled={bloqueado} className="space-y-3">
             <legend className="mb-2 font-semibold">Pagamentos</legend>
             {parcelas.map(parcela => (
-              <div key={parcela.chave} className="grid grid-cols-2 items-end gap-2 rounded-xl border border-line p-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,.75fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]">
-                <label className="col-span-2 grid gap-1 text-sm sm:col-span-1">Forma<select className={campo} required value={parcela.forma || ''} onChange={e => atualizarParcela(parcela.chave, { forma: Number(e.target.value) })}>
+              <div key={parcela.chave} className={`grid grid-cols-2 items-end gap-2 rounded-xl border border-line p-3 ${emPainel ? '' : 'sm:grid-cols-[minmax(0,1.5fr)_minmax(0,.75fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]'}`}>
+                <label className={`col-span-2 grid gap-1 text-sm ${emPainel ? '' : 'sm:col-span-1'}`}>Forma<select className={campo} required value={parcela.forma || ''} onChange={e => atualizarParcela(parcela.chave, { forma: Number(e.target.value) })}>
                   <option value="">Selecione</option>
                   {formas.map(forma => <option key={forma.id} value={forma.id}>{forma.descricao}</option>)}
                 </select></label>
@@ -317,8 +316,15 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
             {enviando ? 'Enviando…' : tentativa ? 'Consultar e continuar' : 'Confirmar venda'}
           </button>}
         </footer>
-      </form>
-    </dialog>
+      </form>;
+
+  return <>
+    {emPainel ? <section aria-labelledby="titulo-gerar-venda" hidden={!aberto} className="bg-surface text-foreground">{formulario}</section>
+      : <dialog ref={modal} aria-labelledby="titulo-gerar-venda"
+        onCancel={evento => { evento.preventDefault(); if (!enviando) fecharModal(); }}
+        className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-2xl border border-line bg-surface text-foreground shadow-2xl backdrop:bg-black/55">
+        {formulario}
+      </dialog>}
     {aberto && cadastrandoCliente && <ModalClienteBling nome={nome} telefone={telefone} documentoInicial={cliente.clienteDocumento} fechar={() => setCadastrandoCliente(false)}
       aoSalvar={(cadastro, existente) => {
         setContato(cadastro);

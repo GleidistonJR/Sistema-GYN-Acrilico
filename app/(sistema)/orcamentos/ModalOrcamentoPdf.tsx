@@ -11,14 +11,15 @@ interface Props {
   isOpen: boolean;
   itens: ItemOrcamento[];
   onClose: () => void;
+  clienteInicial?: Pick<FormularioOrcamento, 'clienteNome' | 'clienteDocumento' | 'clienteContato'>;
   aoEditarCliente: (campo: 'clienteNome' | 'clienteDocumento' | 'clienteContato', valor: string) => void;
 }
 
 const moeda = (valor: number) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const classeInput = 'mt-1 w-full min-w-0 rounded-lg border border-line-strong bg-surface-soft p-2.5 outline-none focus:border-amber-400';
 
-export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarCliente }: Props) {
-  const [formulario, setFormulario] = useState<FormularioOrcamento>(formularioInicial);
+export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarCliente, clienteInicial }: Props) {
+  const [formulario, setFormulario] = useState<FormularioOrcamento>(() => ({ ...formularioInicial(), ...clienteInicial }));
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState('');
   const [mensagem, setMensagem] = useState('');
