@@ -1,6 +1,7 @@
 import 'server-only';
 import { ErroPlataforma } from './bling';
 import { numeroPedido } from './pedidosCliente.mjs';
+import { createHash } from 'node:crypto';
 
 export function configuracaoTrello() {
   const { TRELLO_API_KEY: chave, TRELLO_TOKEN: token, TRELLO_LISTA_PEDIDOS: lista } = process.env;
@@ -10,16 +11,16 @@ export function configuracaoTrello() {
 type Cartao = { id?: string; name: string; desc: string; shortUrl: string };
 type TrelloConfig = NonNullable<ReturnType<typeof configuracaoTrello>>;
 
-async function trello<T>(config: TrelloConfig, caminho: string, corpo?: object): Promise<T> {
+async function trello<T>(config: TrelloConfig, caminho: string, corpo?: object, metodo = corpo ? 'POST' : 'GET'): Promise<T> {
   const resposta = await fetch('https://api.trello.com/1' + caminho, {
-    method: corpo ? 'POST' : 'GET',
+    method: metodo,
     headers: {
       Authorization: `OAuth oauth_consumer_key="${config.chave}", oauth_token="${config.token}"`,
-      'Content-Type': 'application/json',
+      ...(corpo instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     },
-    body: corpo ? JSON.stringify(corpo) : undefined,
+    body: corpo instanceof FormData ? corpo : corpo ? JSON.stringify(corpo) : undefined,
     cache: 'no-store',
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(corpo instanceof FormData ? 35_000 : 8000),
   });
   if (!resposta.ok) throw new ErroPlataforma(resposta.status, 'Trello', corpo ? 'a criação do cartão' : 'a consulta');
   return resposta.json();
@@ -54,7 +55,7 @@ type CartaoFinanceiro = LocalCartao & { name: string };
 const nomeNormalizado = (nome: string) => nome.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
 const listaFinanceira = (nome: string) => /^(?:financeiro\b|antigos nao pagos$)/.test(nomeNormalizado(nome));
 const listaEntrega = (nome: string) => /^entregues?(?:\s|$)/.test(nomeNormalizado(nome));
-type QuadroPedidos = { listas: ListaPedido[]; financeiro: CartaoFinanceiro[]; financeiroCompleto: boolean };
+type QuadroPedidos = { quadro: string; listas: ListaPedido[]; financeiro: CartaoFinanceiro[]; financeiroCompleto: boolean };
 let cacheQuadro: { chave: string; expira: number; consulta: Promise<QuadroPedidos> } | undefined;
 
 function quadroPedidos(config: TrelloConfig) {
@@ -65,12 +66,86 @@ function quadroPedidos(config: TrelloConfig) {
     const consultas = await Promise.allSettled(listas.filter(lista => !lista.closed && listaFinanceira(lista.name))
       .map(lista => trello<CartaoFinanceiro[]>(config, `/lists/${lista.id}/cards?fields=id,idList,name,shortLink,closed,mirrorSourceId`)));
     const financeiro = consultas.flatMap(resultado => resultado.status === 'fulfilled' ? resultado.value : []);
-    return { listas, financeiro, financeiroCompleto: consultas.length > 0
+    return { quadro, listas, financeiro, financeiroCompleto: consultas.length > 0
       && consultas.every(resultado => resultado.status === 'fulfilled' && resultado.value.length < 1000) };
   })();
   cacheQuadro = { chave: config.lista, expira: Date.now() + 20_000, consulta };
   void consulta.catch(() => { if (cacheQuadro?.consulta === consulta) cacheQuadro = undefined; });
   return consulta;
+}
+
+type CartaoEditavel = LocalCartao & { idBoard: string; name: string; desc: string; idLabels: string[]; cardRole?: string };
+type EtiquetaQuadro = { id: string; name: string; color: string | null };
+export const LIMITE_ANEXO_TRELLO = 10 * 1024 * 1024;
+
+function revisaoCartao(cartao: CartaoEditavel) {
+  return createHash('sha256').update(JSON.stringify([cartao.name, cartao.desc, cartao.idList, [...cartao.idLabels].sort(), cartao.closed])).digest('hex');
+}
+
+async function cartaoParaEdicao(codigo: string) {
+  const config = configuracaoTrello();
+  if (!config) throw new Error('Integração do Trello indisponível.');
+  const ler = (id: string) => trello<CartaoEditavel>(config,
+    `/cards/${encodeURIComponent(id)}?fields=id,idBoard,idList,shortLink,name,desc,closed,idLabels,cardRole,mirrorSourceId`);
+  const [quadro, entrada] = await Promise.all([quadroPedidos(config), ler(codigo)]);
+  const original = entrada.mirrorSourceId ? await ler(entrada.mirrorSourceId) : entrada;
+  if (entrada.idBoard !== quadro.quadro || original.idBoard !== quadro.quadro || original.cardRole === 'mirror') {
+    throw new Error('Cartão indisponível no quadro de pedidos.');
+  }
+  return { config, quadro, original, ler };
+}
+
+function etiquetasQuadro(config: TrelloConfig, quadro: string) {
+  return trello<EtiquetaQuadro[]>(config, `/boards/${quadro}/labels?fields=name,color&limit=1000`);
+}
+
+export async function dadosEditorTrello(codigo: string) {
+  const { config, original, quadro } = await cartaoParaEdicao(codigo);
+  const [etiquetas, abertos] = await Promise.all([
+    etiquetasQuadro(config, quadro.quadro),
+    trello<LocalCartao[]>(config, `/boards/${quadro.quadro}/cards/open?fields=id,idList,closed,mirrorSourceId&limit=1000`),
+  ]);
+  const espelhos = [...new Map([...abertos, ...quadro.financeiro].map(c => [c.id, c])).values()]
+    .filter(c => !c.closed && c.mirrorSourceId === original.id && quadro.listas.some(lista => lista.id === c.idList && !lista.closed))
+    .map(c => ({ id: c.id, coluna: quadro.listas.find(lista => lista.id === c.idList)?.name ?? 'Financeiro' }));
+  return { nome: original.name, descricao: original.desc, listaId: original.idList,
+    etiquetasSelecionadas: original.idLabels, arquivado: original.closed, revisao: revisaoCartao(original),
+    listas: quadro.listas.filter(lista => !lista.closed), etiquetas, espelhos };
+}
+
+export async function editarCartaoTrello(codigo: string, dados: {
+  nome: string; descricao: string; listaId: string; etiquetas: string[]; revisao: string;
+}) {
+  const { config, original, quadro } = await cartaoParaEdicao(codigo);
+  if (original.closed) throw new Error('Este cartão está arquivado.');
+  if (revisaoCartao(original) !== dados.revisao) throw new Error('O cartão foi alterado no Trello. Reabra o editor antes de salvar.');
+  if (!quadro.listas.some(lista => !lista.closed && lista.id === dados.listaId)) throw new Error('Selecione uma coluna aberta do quadro.');
+  const etiquetas = new Set((await etiquetasQuadro(config, quadro.quadro)).map(e => e.id));
+  if (dados.etiquetas.some(id => !etiquetas.has(id))) throw new Error('Uma etiqueta selecionada não está mais no quadro.');
+  const referencias = original.desc.split(/\r?\n/).filter(linha => /^Referência GYN [a-z\d-]+$/i.test(linha));
+  const descricao = [dados.descricao, ...referencias.filter(linha => !dados.descricao.split(/\r?\n/).includes(linha))].join('\n');
+  if (descricao.length > 16_000) throw new Error('A descrição excedeu o limite.');
+  const atualizado = await trello<CartaoEditavel>(config, `/cards/${original.id}`, { name: dados.nome, desc: descricao, idList: dados.listaId, idLabels: dados.etiquetas }, 'PUT');
+  cacheQuadro = undefined;
+  return { nome: atualizado.name, descricao: atualizado.desc, revisao: revisaoCartao(atualizado) };
+}
+
+export async function anexarAoCartaoTrello(codigo: string, arquivo: File) {
+  const { config, original } = await cartaoParaEdicao(codigo);
+  if (original.closed) throw new Error('Este cartão está arquivado.');
+  const form = new FormData();
+  form.set('file', arquivo, arquivo.name);
+  return trello<{ id: string; name: string }>(config, `/cards/${original.id}/attachments`, form);
+}
+
+export async function arquivarEspelhoTrello(codigo: string, espelhoId: string) {
+  const { config, original, quadro, ler } = await cartaoParaEdicao(codigo);
+  const espelho = await ler(espelhoId);
+  if (espelho.id === original.id || espelho.idBoard !== quadro.quadro || espelho.mirrorSourceId !== original.id) {
+    throw new Error('O cartão indicado não é um espelho deste pedido.');
+  }
+  if (!espelho.closed) await trello(config, `/cards/${espelho.id}`, { closed: true }, 'PUT');
+  cacheQuadro = undefined;
 }
 
 async function consultarLocais(config: TrelloConfig, ids: string[]) {

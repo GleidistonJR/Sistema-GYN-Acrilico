@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { exibirTelefone } from '@/lib/atendimento/regras';
+import EditorCartaoTrello from './EditorCartaoTrello';
 
 type Contato = { id: string; nome: string; telefone?: string | null };
 type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string; vinculos: { cliente: Contato }[] };
@@ -18,6 +19,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
   const [situacoes, setSituacoes] = useState<{ chave: string; itens?: Record<string, Situacao> }>();
   const [atualizacao, setAtualizacao] = useState(0);
   const [editando, setEditando] = useState<string | null>(null);
+  const [cartaoEditando, setCartaoEditando] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
   const [achados, setAchados] = useState<{ termo: string; contatos: Contato[]; erro?: boolean }>();
   const [mensagem, setMensagem] = useState('');
@@ -106,7 +108,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
     }
   }
 
-  return <dialog ref={dialogo} aria-labelledby="titulo-historico-pedidos"
+  return <><dialog ref={dialogo} aria-labelledby="titulo-historico-pedidos"
     onCancel={event => { event.preventDefault(); fechar(); }}
     className="m-auto max-h-[88dvh] w-[calc(100%-1.5rem)] max-w-xl overflow-y-auto rounded-xl border border-line bg-surface text-foreground shadow-xl backdrop:bg-black/60">
     <header className="sticky top-0 flex items-start justify-between gap-2 border-b border-line bg-surface px-4 py-3">
@@ -134,6 +136,8 @@ export default function HistoricoPedidos({ cliente, fechar }: {
           </a>
           <div className="space-y-2 px-3 pb-3">
             <ColunasPedido situacao={situacoesAtuais?.itens?.[pedido.cartao]} carregando={!situacoesAtuais} />
+            <button type="button" onClick={() => setCartaoEditando(pedido.cartao)}
+              className="mr-2 rounded border border-line px-2 py-1.5 text-xs font-semibold text-primary-ink hover:bg-surface-muted">Editar cartão</button>
             {!!pedido.vinculos.length && <ul aria-label="Contatos vinculados manualmente" className="space-y-1">
               {pedido.vinculos.map(({ cliente: contato }) => <li key={contato.id} className="flex items-center justify-between gap-2 text-xs">
                 <span>{contato.nome}</span>
@@ -172,7 +176,10 @@ export default function HistoricoPedidos({ cliente, fechar }: {
         <button type="button" disabled={!atual?.mais} onClick={() => setPagina(n => n + 1)} className="rounded border border-line px-3 py-2 disabled:opacity-40">Próxima</button>
       </div>}
     </div>
-  </dialog>;
+  </dialog>
+  {cartaoEditando && <EditorCartaoTrello clienteId={cliente.id} cartao={cartaoEditando}
+    fechar={() => setCartaoEditando(null)} atualizar={() => setAtualizacao(n => n + 1)} />}
+  </>;
 }
 
 function ColunasPedido({ situacao, carregando }: { situacao?: Situacao; carregando: boolean }) {

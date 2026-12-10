@@ -1,17 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { acessoConversa, mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
-import { telefonePedido } from '@/lib/integracoes/pedidosCliente.mjs';
+import { pedidosDoCliente, telefonePedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { situacaoPedidosTrello } from '@/lib/integracoes/trello';
-
-function pedidosDoCliente(cliente: { id: string; telefone: string | null }) {
-  const telefone = telefonePedido(cliente.telefone);
-  return {
-    OR: [
-      ...(telefone ? [{ telefone }] : []),
-      { vinculos: { some: { clienteId: cliente.id } } },
-    ],
-  };
-}
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
