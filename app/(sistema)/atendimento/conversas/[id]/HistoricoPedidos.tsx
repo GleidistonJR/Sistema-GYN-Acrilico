@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ExternalLink, Pencil, UserPlus, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ChevronDown, ExternalLink, Pencil, Plus, UserPlus, X } from 'lucide-react';
 import { exibirTelefone } from '@/lib/atendimento/regras';
 import EditorCartaoTrello from './EditorCartaoTrello';
 
@@ -25,6 +25,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
   const [atualizacao, setAtualizacao] = useState(0);
   const [editando, setEditando] = useState<string | null>(null);
   const [cartaoEditando, setCartaoEditando] = useState<string | null>(null);
+  const [adicionandoPedido, setAdicionandoPedido] = useState(false);
   const [busca, setBusca] = useState('');
   const [achados, setAchados] = useState<{ termo: string; contatos: Contato[]; erro?: boolean }>();
   const [mensagem, setMensagem] = useState('');
@@ -121,6 +122,16 @@ export default function HistoricoPedidos({ cliente, fechar }: {
       <button type="button" onClick={fechar} aria-label="Fechar histórico de pedidos" className="shrink-0 rounded-lg p-2 hover:bg-surface-muted"><X size={19} /></button>
     </header>
     <div className="space-y-3 p-4">
+      <button type="button" aria-expanded={adicionandoPedido} className={`${acaoPedido} bg-info-soft text-info-ink`}
+        onClick={() => setAdicionandoPedido(aberto => !aberto)}>
+        <Plus size={15} aria-hidden="true" />{adicionandoPedido ? 'Fechar busca de pedidos' : 'Adicionar pedido'}
+      </button>
+      {adicionandoPedido && <AdicionarPedido clienteId={cliente.id} aoVincular={() => {
+        setPagina(0);
+        setAtualizacao(n => n + 1);
+        setMensagem('Pedido adicionado ao histórico deste contato.');
+        window.dispatchEvent(new Event('atendimento:atualizar'));
+      }} />}
       {!atual && <p role="status" className="text-sm text-muted">Carregando pedidos…</p>}
       {atual?.erro && <p role="alert" className="text-sm text-danger-ink">{atual.erro}</p>}
       {atual && !atual.erro && !atual.pedidos.length && <p role="status" className="text-sm text-muted">
@@ -193,6 +204,62 @@ export default function HistoricoPedidos({ cliente, fechar }: {
   {cartaoEditando && <EditorCartaoTrello clienteId={cliente.id} cartao={cartaoEditando}
     fechar={() => setCartaoEditando(null)} atualizar={() => setAtualizacao(n => n + 1)} />}
   </>;
+}
+
+function AdicionarPedido({ clienteId, aoVincular }: { clienteId: string; aoVincular: () => void }) {
+  const [busca, setBusca] = useState('');
+  const [resultado, setResultado] = useState<{ pedidos: Pick<Pedido, 'cartao' | 'titulo' | 'criadoEm'>[]; mais: boolean }>();
+  const [erro, setErro] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const rota = `/api/atendimento/${encodeURIComponent(clienteId)}/pedidos`;
+
+  async function executar(cartao?: string) {
+    if (ocupado) return;
+    setOcupado(true);
+    setErro('');
+    if (!cartao) setResultado(undefined);
+    try {
+      const resposta = cartao ? await fetch(rota, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cartao }),
+      }) : await fetch(`${rota}?${new URLSearchParams({ buscar: busca.trim() })}`, { cache: 'no-store' });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.erro || 'Não foi possível consultar ou vincular o pedido.');
+      if (cartao) {
+        setResultado(atual => atual && { ...atual, pedidos: atual.pedidos.filter(pedido => pedido.cartao !== cartao) });
+        aoVincular();
+      } else {
+        setResultado(dados);
+      }
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : 'Não foi possível concluir a operação.');
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  return <section aria-label="Adicionar pedido ao contato" className="space-y-2 rounded-lg border border-line p-3">
+    <form className="flex flex-wrap items-end gap-2" onSubmit={(evento: FormEvent) => { evento.preventDefault(); void executar(); }}>
+      <label className="grid min-w-0 flex-1 gap-1 text-xs">Número do pedido ou telefone antigo com DDD
+        <input type="search" required maxLength={40} disabled={ocupado} value={busca}
+          onChange={evento => { setBusca(evento.target.value); setResultado(undefined); setErro(''); }}
+          className="w-full rounded border border-line bg-surface-muted p-2 text-sm" />
+      </label>
+      <button type="submit" disabled={ocupado || !busca.trim()} className={`${acaoPedido} bg-surface-muted text-secondary`}>Buscar</button>
+    </form>
+    {ocupado && <p role="status" className="text-xs text-muted">Aguarde…</p>}
+    {erro && <p role="alert" className="text-xs text-danger-ink">{erro}</p>}
+    {resultado && !resultado.pedidos.length && <p className="text-xs text-muted">Nenhum pedido disponível para vincular.</p>}
+    {!!resultado?.pedidos.length && <ul className="max-h-48 divide-y divide-line overflow-y-auto">
+      {resultado.pedidos.map(pedido => <li key={pedido.cartao} className="flex items-center justify-between gap-2 py-2 text-xs">
+        <div className="min-w-0 break-words">{pedido.titulo}
+          <time dateTime={pedido.criadoEm} className="block text-muted">{data.format(new Date(pedido.criadoEm))}</time>
+        </div>
+        <button type="button" disabled={ocupado} onClick={() => void executar(pedido.cartao)}
+          aria-label={`Vincular ${pedido.titulo}`} className={`${acaoPedido} bg-success-soft text-success-ink`}>Vincular</button>
+      </li>)}
+    </ul>}
+    {resultado?.mais && <p className="text-xs text-muted">Há mais resultados. Busque novamente ou informe o número do pedido.</p>}
+  </section>;
 }
 
 function ColunasPedido({ situacao, carregando }: { situacao?: Situacao; carregando: boolean }) {
