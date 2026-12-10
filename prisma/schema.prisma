@@ -30,12 +30,25 @@ model EnvioVenda {
 
 model PedidoCliente {
   cartao   String   @id
+  numero   String?
   telefone String
   titulo   String
   resumo   String?
   criadoEm DateTime
+  vinculos PedidoClienteVinculo[]
 
   @@index([telefone, criadoEm])
+  @@index([numero])
+}
+
+model PedidoClienteVinculo {
+  cartao    String
+  clienteId String
+  pedido    PedidoCliente @relation(fields: [cartao], references: [cartao], onDelete: Cascade)
+  cliente   Cliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+
+  @@id([cartao, clienteId])
+  @@index([clienteId])
 }
 
 model Colaborador {
@@ -188,6 +201,7 @@ model Cliente {
   atribuicoes AtribuicaoCliente[]
   mensagens MensagemWhatsApp[]
   identidades IdentidadeWhatsApp[]
+  pedidosVinculados PedidoClienteVinculo[]
   foto FotoContato?
   ultimaMensagemEm DateTime?
   conversaExcluidaEm DateTime?

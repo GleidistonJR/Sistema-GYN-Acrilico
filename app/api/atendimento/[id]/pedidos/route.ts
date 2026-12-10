@@ -1,21 +1,55 @@
 import { prisma } from '@/lib/prisma';
-import { acessoConversa, privado } from '@/lib/whatsapp/acesso';
+import { acessoConversa, mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 import { telefonePedido } from '@/lib/integracoes/pedidosCliente.mjs';
+
+function pedidosDoCliente(cliente: { id: string; telefone: string | null }) {
+  const telefone = telefonePedido(cliente.telefone);
+  return {
+    OR: [
+      ...(telefone ? [{ telefone }] : []),
+      { vinculos: { some: { clienteId: cliente.id } } },
+    ],
+  };
+}
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const acesso = await acessoConversa(id);
   if (!acesso) return Response.json({ erro: 'Conversa indisponível.' }, { status: 403, headers: privado });
-  const telefone = telefonePedido(acesso.cliente.telefone);
-  if (!telefone) return Response.json({ pedidos: [], mais: false, semTelefone: true }, { headers: privado });
   const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0) return Response.json({ erro: 'Página inválida.' }, { status: 400, headers: privado });
   const registros = await prisma.pedidoCliente.findMany({
-    where: { telefone },
+    where: pedidosDoCliente(acesso.cliente),
     orderBy: [{ criadoEm: 'desc' }, { cartao: 'desc' }],
-    select: { cartao: true, titulo: true, resumo: true, criadoEm: true },
+    select: { cartao: true, titulo: true, resumo: true, criadoEm: true,
+      vinculos: { orderBy: { cliente: { nome: 'asc' } }, select: { cliente: { select: { id: true, nome: true } } } } },
     skip: offset,
     take: 31,
   });
   return Response.json({ pedidos: registros.slice(0, 30), mais: registros.length > 30 }, { headers: privado });
+}
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const json = (dados: object, status = 200) => Response.json(dados, { status, headers: privado });
+  if (!mesmaOrigem(request)) return json({ erro: 'Acesso não autorizado.' }, 403);
+  const { id } = await params;
+  const acesso = await acessoConversa(id);
+  if (!acesso) return json({ erro: 'Conversa indisponível.' }, 403);
+  const dados = await request.json().catch(() => null);
+  const { cartao, clienteId, remover } = dados ?? {};
+  if (typeof cartao !== 'string' || !/^[a-z\d]{1,100}$/i.test(cartao)
+    || typeof clienteId !== 'string' || !clienteId || clienteId.length > 100) return json({ erro: 'Vínculo inválido.' }, 400);
+  const pedido = await prisma.pedidoCliente.findFirst({
+    where: { cartao, ...pedidosDoCliente(acesso.cliente) }, select: { telefone: true },
+  });
+  if (!pedido) return json({ erro: 'Pedido indisponível nesta conversa.' }, 404);
+  if (remover === true) {
+    await prisma.pedidoClienteVinculo.deleteMany({ where: { cartao, clienteId } });
+  } else {
+    const destino = await acessoConversa(clienteId);
+    if (!destino) return json({ erro: 'Contato indisponível.' }, 404);
+    if (telefonePedido(destino.cliente.telefone) === pedido.telefone) return json({ erro: 'Este contato já está vinculado pelo telefone da venda.' }, 409);
+    await prisma.pedidoClienteVinculo.createMany({ data: [{ cartao, clienteId }], skipDuplicates: true });
+  }
+  return json({ ok: true });
 }

@@ -54,8 +54,8 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
     const pedido = pedidoDoCartao(cartao, venda.telefone);
     if (!pedido) throw new Error('Não foi possível registrar o cartão no histórico. Consulte a mesma tentativa.');
     await prisma.$transaction([
-      prisma.pedidoCliente.upsert({ where: { cartao: pedido.cartao }, create: pedido,
-        update: { telefone: pedido.telefone, titulo: pedido.titulo, resumo: pedido.resumo } }),
+      prisma.pedidoCliente.upsert({ where: { cartao: pedido.cartao }, create: { ...pedido, numero: pedido.numero ?? numero?.toString() },
+        update: { telefone: pedido.telefone, titulo: pedido.titulo, numero: pedido.numero ?? numero?.toString(), resumo: pedido.resumo } }),
       alterar({ etapa: 'CONCLUIDO', trelloUrl, carga: null }),
     ]);
     return trelloUrl;

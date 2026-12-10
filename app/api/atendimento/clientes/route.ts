@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { obterUsuarioSessao } from '@/lib/sessao';
 import { mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
+import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
+import { variantesTelefone } from '@/lib/whatsapp/conteudo.mjs';
 
 export async function GET(request: Request) {
   const usuario = await obterUsuarioSessao();
@@ -25,6 +27,16 @@ export async function GET(request: Request) {
     : fila === 'todos' ? Prisma.sql`TRUE` : Prisma.sql`c."responsavelId" = ${usuario.id}`;
   const pattern = '%' + busca.replace(/[\\%_]/g, '\\$&') + '%';
   const telefoneBusca = /^[\d\s+().-]+$/.test(busca) ? busca.replace(/\D/g, '') : '';
+  const numero = params.get('buscarPedido') === '1' ? numeroPedido(busca) : null;
+  const pedidos = numero ? await prisma.pedidoCliente.findMany({
+    where: { numero }, select: { telefone: true, vinculos: { select: { clienteId: true } } },
+  }) : [];
+  const telefonesPedido = [...new Set(pedidos.flatMap(pedido => variantesTelefone(pedido.telefone)))];
+  const contatosPedido = [...new Set(pedidos.flatMap(pedido => pedido.vinculos.map(vinculo => vinculo.clienteId)))];
+  const contatoDoPedido = Prisma.sql`(
+    ${telefonesPedido.length ? Prisma.sql`COALESCE(c.telefone IN (${Prisma.join(telefonesPedido)}), FALSE)` : Prisma.sql`FALSE`}
+    OR ${contatosPedido.length ? Prisma.sql`c.id IN (${Prisma.join(contatosPedido)})` : Prisma.sql`FALSE`}
+  )`;
   const search = busca ? Prisma.sql`AND (c.nome ILIKE ${pattern} OR c.telefone LIKE ${telefoneBusca ? '%' + telefoneBusca + '%' : pattern})` : Prisma.empty;
   const tag = etiqueta ? Prisma.sql`AND EXISTS (SELECT 1 FROM "ClienteEtiqueta" e WHERE e."clienteId" = c.id AND e."etiquetaId" = ${etiqueta})` : Prisma.empty;
   const responsaveis = carteiras.map(id => id === 'meus' ? usuario.id : id);
@@ -41,33 +53,33 @@ export async function GET(request: Request) {
     prisma.$queryRaw<Array<{ id: string; nome: string; telefone: string | null; responsavelId: string | null; naoLida: boolean; responsavelNome: string | null; fixado: boolean }>>(Prisma.sql`
     WITH fixados AS (
       ${exibirFixadosSempre ? Prisma.sql`
-        SELECT c.id, ${posicao} AS ordem
+        SELECT c.id, ${posicao} AS ordem, ${contatoDoPedido} AS "pedidoEncontrado"
         FROM "Cliente" c
         WHERE ${visivel} AND c.id IN (
           SELECT unnest("clientesFixados") FROM "User" WHERE id = ${usuario.id}
         )
-      ` : Prisma.sql`SELECT NULL::text AS id, NULL::int AS ordem WHERE FALSE`}
+      ` : Prisma.sql`SELECT NULL::text AS id, NULL::int AS ordem, FALSE AS "pedidoEncontrado" WHERE FALSE`}
     ), pagina AS (
-      SELECT c.id, ${ordenarFixadosNaCarteira ? posicao : Prisma.sql`NULL::int`} AS ordem
+      SELECT c.id, ${ordenarFixadosNaCarteira ? posicao : Prisma.sql`NULL::int`} AS ordem, ${contatoDoPedido} AS "pedidoEncontrado"
       FROM "Cliente" c
-      WHERE ${visivel} AND ${scope} ${search}
+      WHERE ${visivel} AND ((${scope} ${search}) OR ${contatoDoPedido})
         AND NOT EXISTS (SELECT 1 FROM fixados f WHERE f.id = c.id)
-      ORDER BY ordem ASC NULLS LAST, c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id
+      ORDER BY "pedidoEncontrado" DESC, ordem ASC NULLS LAST, c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id
       LIMIT 51 OFFSET ${(pagina - 1) * 50}
     ), lista AS (
-      SELECT id, ordem FROM fixados
+      SELECT id, ordem, "pedidoEncontrado" FROM fixados
       UNION ALL
-      SELECT id, ordem FROM pagina
+      SELECT id, ordem, "pedidoEncontrado" FROM pagina
     )
     SELECT c.id, c.nome, c.telefone, c."responsavelId",
-      lista.ordem IS NOT NULL AS fixado,
+      lista.ordem IS NOT NULL AS fixado, lista."pedidoEncontrado",
       COALESCE(NULLIF(u.apelido, ''), co.nome, CASE WHEN u.role = 'RECEPCAO' THEN 'Recepção' END, u.email) AS "responsavelNome",
       (c."versaoEntrada" > GREATEST(COALESCE(l.versao, 0), c."versaoEntradaExcluida")) AS "naoLida"
     FROM lista JOIN "Cliente" c ON c.id = lista.id
     LEFT JOIN "LeituraConversa" l ON l."clienteId" = c.id AND l."userId" = ${usuario.id}
     LEFT JOIN "User" u ON u.id = c."responsavelId"
     LEFT JOIN "Colaborador" co ON co."userId" = u.id
-    ORDER BY lista.ordem ASC NULLS LAST, c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id
+    ORDER BY lista.ordem ASC NULLS LAST, lista."pedidoEncontrado" DESC, c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id
     `),
     prisma.etiqueta.findMany({ orderBy: { nome: 'asc' }, select: { id: true, nome: true } }),
   ]);

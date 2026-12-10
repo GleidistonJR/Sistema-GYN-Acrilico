@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
+import { exibirTelefone } from '@/lib/atendimento/regras';
 
-type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string };
+type Contato = { id: string; nome: string; telefone?: string | null };
+type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string; vinculos: { cliente: Contato }[] };
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
 export default function HistoricoPedidos({ cliente, fechar }: {
@@ -11,7 +13,16 @@ export default function HistoricoPedidos({ cliente, fechar }: {
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [pagina, setPagina] = useState(0);
-  const [resultado, setResultado] = useState<{ pagina: number; pedidos: Pedido[]; mais?: boolean; semTelefone?: boolean; erro?: string }>();
+  const [resultado, setResultado] = useState<{ pagina: number; pedidos: Pedido[]; mais?: boolean; erro?: string }>();
+  const [atualizacao, setAtualizacao] = useState(0);
+  const [editando, setEditando] = useState<string | null>(null);
+  const [busca, setBusca] = useState('');
+  const [achados, setAchados] = useState<{ termo: string; contatos: Contato[]; erro?: boolean }>();
+  const [mensagem, setMensagem] = useState('');
+  const [erroVinculo, setErroVinculo] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const envio = useRef(false);
+  const termo = busca.trim();
   const atual = resultado?.pagina === pagina ? resultado : undefined;
 
   useEffect(() => {
@@ -35,7 +46,49 @@ export default function HistoricoPedidos({ cliente, fechar }: {
     }
     void carregar();
     return () => controle.abort();
-  }, [cliente.id, pagina]);
+  }, [cliente.id, pagina, atualizacao]);
+
+  useEffect(() => {
+    if (!editando || termo.length < 2) return;
+    const controle = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ fila: 'todos', busca: termo });
+        const resposta = await fetch('/api/atendimento/clientes?' + params, { signal: controle.signal });
+        if (!resposta.ok) throw new Error();
+        const dados = await resposta.json();
+        if (!controle.signal.aborted) setAchados({ termo, contatos: dados.clientes });
+      } catch {
+        if (!controle.signal.aborted) setAchados({ termo, contatos: [], erro: true });
+      }
+    }, 250);
+    return () => { clearTimeout(timer); controle.abort(); };
+  }, [editando, termo]);
+
+  async function alterarVinculo(cartao: string, contato: Contato, remover = false) {
+    if (envio.current) return;
+    envio.current = true;
+    setSalvando(true);
+    setErroVinculo('');
+    setMensagem('');
+    try {
+      const resposta = await fetch(`/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cartao, clienteId: contato.id, remover }),
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.erro || 'Não foi possível atualizar o vínculo.');
+      setMensagem(remover ? `Vínculo de ${contato.nome} removido.` : `Pedido vinculado a ${contato.nome}.`);
+      setEditando(null);
+      setAtualizacao(n => n + 1);
+      window.dispatchEvent(new Event('atendimento:atualizar'));
+    } catch (erro) {
+      setErroVinculo(erro instanceof Error ? erro.message : 'Não foi possível atualizar o vínculo.');
+    } finally {
+      envio.current = false;
+      setSalvando(false);
+    }
+  }
 
   return <dialog ref={dialogo} aria-labelledby="titulo-historico-pedidos"
     onCancel={event => { event.preventDefault(); fechar(); }}
@@ -48,8 +101,10 @@ export default function HistoricoPedidos({ cliente, fechar }: {
       {!atual && <p role="status" className="text-sm text-muted">Carregando pedidos…</p>}
       {atual?.erro && <p role="alert" className="text-sm text-danger-ink">{atual.erro}</p>}
       {atual && !atual.erro && !atual.pedidos.length && <p role="status" className="text-sm text-muted">
-        {atual.semTelefone ? 'Cadastre um telefone válido para consultar os pedidos deste cliente.' : 'Nenhum pedido vinculado a este telefone.'}
+        Nenhum pedido vinculado a este contato.
       </p>}
+      {mensagem && <p role="status" className="text-sm text-success-ink">{mensagem}</p>}
+      {erroVinculo && <p role="alert" className="text-sm text-danger-ink">{erroVinculo}</p>}
       {!!atual?.pedidos.length && <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {atual.pedidos.map(pedido => <li key={pedido.cartao}>
           <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
@@ -61,6 +116,38 @@ export default function HistoricoPedidos({ cliente, fechar }: {
             </div>
             <ExternalLink size={16} className="mt-0.5 shrink-0 text-primary-ink" aria-hidden="true" />
           </a>
+          <div className="space-y-2 px-3 pb-3">
+            {!!pedido.vinculos.length && <ul aria-label="Contatos vinculados manualmente" className="space-y-1">
+              {pedido.vinculos.map(({ cliente: contato }) => <li key={contato.id} className="flex items-center justify-between gap-2 text-xs">
+                <span>{contato.nome}</span>
+                <button type="button" disabled={salvando} onClick={() => void alterarVinculo(pedido.cartao, contato, true)}
+                  aria-label={`Desvincular ${contato.nome}`} className="rounded p-1 text-danger-ink hover:bg-surface-muted"><X size={15} /></button>
+              </li>)}
+            </ul>}
+            <button type="button" disabled={salvando} aria-expanded={editando === pedido.cartao}
+              onClick={() => { setEditando(editando === pedido.cartao ? null : pedido.cartao); setBusca(''); setAchados(undefined); setErroVinculo(''); }}
+              className="rounded border border-line px-2 py-1.5 text-xs font-semibold text-primary-ink hover:bg-surface-muted">
+              {editando === pedido.cartao ? 'Cancelar vínculo' : 'Vincular outro contato'}
+            </button>
+            {editando === pedido.cartao && <div className="space-y-2">
+              <input type="search" aria-label="Buscar contato para vincular" placeholder="Buscar nome ou telefone" value={busca} maxLength={120}
+                onChange={event => setBusca(event.target.value)} disabled={salvando}
+                className="w-full rounded-lg border border-line bg-surface-muted p-2 text-sm" />
+              {termo.length >= 2 && (achados?.termo !== termo
+                ? <p role="status" className="text-xs text-muted">Buscando contatos…</p>
+                : achados.erro ? <p role="alert" className="text-xs text-danger-ink">Não foi possível buscar contatos.</p>
+                  : <ul className="max-h-40 divide-y divide-line overflow-y-auto">
+                    {achados.contatos.filter(contato => contato.id !== cliente.id && !pedido.vinculos.some(vinculo => vinculo.cliente.id === contato.id)).map(contato => <li key={contato.id}>
+                      <button type="button" disabled={salvando} onClick={() => void alterarVinculo(pedido.cartao, contato)}
+                        className="w-full rounded p-2 text-left text-sm hover:bg-surface-muted">
+                        {contato.nome}{contato.telefone && <span className="block text-xs text-muted">{exibirTelefone(contato.telefone)}</span>}
+                      </button>
+                    </li>)}
+                    {!achados.contatos.some(contato => contato.id !== cliente.id && !pedido.vinculos.some(vinculo => vinculo.cliente.id === contato.id))
+                      && <li className="text-xs text-muted">Nenhum outro contato disponível.</li>}
+                  </ul>)}
+            </div>}
+          </div>
         </li>)}
       </ul>}
       {(pagina > 0 || atual?.mais) && <div className="flex justify-between gap-2 text-sm">
