@@ -99,11 +99,34 @@ function etiquetasQuadro(config: TrelloConfig, quadro: string) {
   return trello<EtiquetaQuadro[]>(config, `/boards/${quadro}/labels?fields=name,color&limit=1000`);
 }
 
+async function espelhosAbertos(config: TrelloConfig, quadro: string, original: CartaoEditavel) {
+  const dataCartao = (id: string) => parseInt(id.slice(0, 8), 16) * 1000;
+  async function consultar(inicio: number, fim: number): Promise<LocalCartao[]> {
+    const parametros = new URLSearchParams({
+      fields: 'id,idList,closed,mirrorSourceId',
+      limit: '1000',
+      since: new Date(inicio - 1000).toISOString(),
+      before: new Date(fim).toISOString(),
+    });
+    const cartoes = await trello<LocalCartao[]>(config, `/boards/${quadro}/cards/open?${parametros}`);
+    if (cartoes.some(cartao => dataCartao(cartao.id) < inicio - 1000 || dataCartao(cartao.id) > fim)) {
+      throw new Error('O Trello retornou cartões fora do intervalo solicitado.');
+    }
+    if (cartoes.length < 1000) {
+      return cartoes.filter(cartao => cartao.mirrorSourceId === original.id);
+    }
+    const meio = Math.floor((inicio + fim) / 2000) * 1000;
+    if (meio <= inicio) throw new Error('A consulta de espelhos excedeu o limite do Trello.');
+    return [...await consultar(meio, fim), ...await consultar(inicio, meio)];
+  }
+  return consultar(dataCartao(original.id), Math.ceil(Date.now() / 1000) * 1000 + 1000);
+}
+
 export async function dadosEditorTrello(codigo: string) {
   const { config, original, quadro } = await cartaoParaEdicao(codigo);
   const [etiquetas, abertos] = await Promise.all([
     etiquetasQuadro(config, quadro.quadro),
-    trello<LocalCartao[]>(config, `/boards/${quadro.quadro}/cards/open?fields=id,idList,closed,mirrorSourceId&limit=1000`),
+    espelhosAbertos(config, quadro.quadro, original),
   ]);
   const espelhos = [...new Map([...abertos, ...quadro.financeiro].map(c => [c.id, c])).values()]
     .filter(c => !c.closed && c.mirrorSourceId === original.id && quadro.listas.some(lista => lista.id === c.idList && !lista.closed))
