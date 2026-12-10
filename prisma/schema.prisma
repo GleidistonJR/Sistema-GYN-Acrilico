@@ -28,6 +28,16 @@ model EnvioVenda {
   @@index([usuarioId, criadoEm])
 }
 
+model PedidoCliente {
+  cartao   String   @id
+  telefone String
+  titulo   String
+  resumo   String?
+  criadoEm DateTime
+
+  @@index([telefone, criadoEm])
+}
+
 model Colaborador {
   id      Int    @id @default(autoincrement())
   nome    String

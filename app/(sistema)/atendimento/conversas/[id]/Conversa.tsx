@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Calculator, ChevronDown, Download, Forward, Menu, ShoppingCart, UserPlus, UserMinus, Paperclip, Send, RefreshCw, MoreVertical, Reply, Trash2, Tags, X } from 'lucide-react';
+import { ArrowLeft, Calculator, ChevronDown, Download, Forward, History, Menu, ShoppingCart, UserPlus, UserMinus, Paperclip, Send, RefreshCw, MoreVertical, Reply, Trash2, Tags, X } from 'lucide-react';
+import HistoricoPedidos from './HistoricoPedidos';
 import BaixarAnexo from '../../../BaixarAnexo';
 import AvatarContato from '../../AvatarContato';
 import EtiquetasCliente from '../../EtiquetasCliente';
@@ -45,6 +46,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
   clientesExpandidos: boolean;
 }) {
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
+  const [historicoAberto, setHistoricoAberto] = useState(false);
   const dialogoFoto = useRef<HTMLDialogElement>(null);
   const cliqueForaDaFoto = useCliqueForaModal<HTMLDialogElement>(dialogo => dialogo.close());
   const [fotoExpandida, setFotoExpandida] = useState(false);
@@ -479,6 +481,8 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           className="flex items-center gap-1 rounded-lg border border-line p-2 text-secondary hover:bg-surface-muted"><Calculator size={17} /><span className="hidden text-xs xl:inline">Orçar</span></button>
         <button type="button" onClick={onVenda} aria-label="Gerar venda" title="Gerar venda"
           className="flex items-center gap-1 rounded-lg border border-line p-2 text-primary-ink hover:bg-surface-muted"><ShoppingCart size={17} /><span className="hidden text-xs xl:inline">Gerar venda</span></button>
+        <button type="button" onClick={() => setHistoricoAberto(true)} aria-label="Histórico de pedidos" title="Histórico de pedidos"
+          className="flex items-center gap-1 rounded-lg border border-line p-2 text-secondary hover:bg-surface-muted"><History size={17} /><span className="hidden text-xs xl:inline">Pedidos</span></button>
         <button type="button" aria-label="Etiquetas do cliente" aria-expanded={menuCliente === 'etiquetas'} title="Etiquetas do cliente"
           onClick={event => void abrirEtiquetas(event.currentTarget)}
           className="flex items-center gap-1 rounded-lg border border-line p-2 text-secondary hover:bg-surface-muted">
@@ -518,6 +522,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
         <button onClick={onDetalhes} aria-label="Organizar cliente" title="Organizar cliente" className="rounded-full p-2 text-secondary hover:bg-foreground/5"><MoreVertical size={20} /></button>
       </div>
     </header>
+    {historicoAberto && <HistoricoPedidos cliente={cliente} fechar={() => setHistoricoAberto(false)} />}
     <dialog ref={dialogoFoto} aria-label={`Foto de ${cliente.nome}`} onClose={() => setFotoExpandida(false)}
       {...cliqueForaDaFoto}
       className="m-auto w-[min(90vw,30rem)] rounded-xl bg-surface p-3 text-foreground shadow-xl backdrop:bg-black/75">

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { bling, configuracaoBling, criptografar, descriptografar, ErroPlataforma, formasPagamento, identificarVendedorBling, tokenBling } from './bling';
 import { configuracaoTrello, criarCartao, procurarCartao, urlCartao } from './trello';
 import type { DadosVenda } from './dadosVenda';
+import { pedidoDoCartao } from './pedidosCliente.mjs';
 
 type ProdutoBling = { id: number; nome: string; codigo: string; unidade?: string };
 type Pedido = { id: number; numero: number; numeroLoja?: string; itens?: { codigo: string; descricao: string }[] };
@@ -48,6 +49,17 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
 
   const alterar = (data: { etapa: string; blingId?: bigint; blingNumero?: bigint; trelloUrl?: string; carga?: null }) =>
     prisma.envioVenda.update({ where: { id: venda.id }, data });
+  async function concluir(cartao: Parameters<typeof pedidoDoCartao>[0]) {
+    const trelloUrl = urlCartao(cartao.shortUrl);
+    const pedido = pedidoDoCartao(cartao, venda.telefone);
+    if (!pedido) throw new Error('Não foi possível registrar o cartão no histórico. Consulte a mesma tentativa.');
+    await prisma.$transaction([
+      prisma.pedidoCliente.upsert({ where: { cartao: pedido.cartao }, create: pedido,
+        update: { telefone: pedido.telefone, titulo: pedido.titulo, resumo: pedido.resumo } }),
+      alterar({ etapa: 'CONCLUIDO', trelloUrl, carga: null }),
+    ]);
+    return trelloUrl;
+  }
 
   let etapa = envio.etapa;
   let numero = envio.blingNumero;
@@ -59,8 +71,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
     if (etapa === 'TRELLO_INCERTO' && numero) {
       const cartao = await procurarCartao(trello, marcador);
       if (!cartao) throw new Error('Confira no Trello se o cartão foi criado. A tentativa anterior ainda não teve confirmação.');
-      const trelloUrl = urlCartao(cartao.shortUrl);
-      await alterar({ etapa: 'CONCLUIDO', trelloUrl, carga: null });
+      const trelloUrl = await concluir(cartao);
       return { status: 200, numero: numero.toString(), trelloUrl };
     }
     const token = await tokenBling();
@@ -195,8 +206,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
     etapa = 'TRELLO_INCERTO';
     try {
       const cartao = await criarCartao(trello, titulo, descricao);
-      const trelloUrl = urlCartao(cartao.shortUrl);
-      await alterar({ etapa: 'CONCLUIDO', trelloUrl, carga: null });
+      const trelloUrl = await concluir(cartao);
       return { status: 200, numero: numero.toString(), trelloUrl };
     } catch (erro) {
       if (recusado(erro)) {

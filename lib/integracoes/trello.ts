@@ -6,7 +6,7 @@ export function configuracaoTrello() {
   return chave && token && lista && /^[a-f0-9]{24}$/i.test(lista) ? { chave, token, lista } : null;
 }
 
-type Cartao = { name: string; desc: string; shortUrl: string };
+type Cartao = { id?: string; name: string; desc: string; shortUrl: string };
 type TrelloConfig = NonNullable<ReturnType<typeof configuracaoTrello>>;
 
 async function trello<T>(config: TrelloConfig, caminho: string, corpo?: object): Promise<T> {
@@ -32,7 +32,7 @@ async function quadroTrello(config: TrelloConfig) {
 
 export async function procurarCartao(config: TrelloConfig, marcador: string) {
   const quadro = await quadroTrello(config);
-  const cartoes = await trello<Cartao[]>(config, '/boards/' + quadro + '/cards/all?fields=name,desc,shortUrl');
+  const cartoes = await trello<Cartao[]>(config, '/boards/' + quadro + '/cards/all?fields=id,name,desc,shortUrl');
   return cartoes.find(cartao => cartao.desc?.split('\n').includes(marcador));
 }
 
