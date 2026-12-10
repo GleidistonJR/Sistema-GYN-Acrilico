@@ -9,13 +9,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!acesso) return Response.json({ erro: 'Conversa indisponível.' }, { status: 403, headers: privado });
   const query = new URL(request.url).searchParams;
   if (query.has('buscar')) {
-    const termo = query.get('buscar') ?? '';
+    const termo = query.get('buscar')?.trim() ?? '';
     const numero = numeroPedido(termo);
     const telefone = telefonePedido(termo);
-    if (!numero && !telefone) return Response.json({ erro: 'Informe o número do pedido ou o telefone antigo com DDD.' }, { status: 400, headers: privado });
+    if (termo.length > 160 || (!numero && !telefone && termo.length < 2)) return Response.json({
+      erro: 'Informe o título do cartão, o número do pedido ou o telefone antigo com DDD.',
+    }, { status: 400, headers: privado });
+    const titulo = termo.replace(/[\\%_]/g, '\\$&');
     const pedidos = await prisma.pedidoCliente.findMany({
       where: {
-        OR: [...(numero ? [{ numero }] : []), ...(telefone ? [{ telefone }] : [])],
+        OR: [
+          ...(numero ? [{ numero }] : []),
+          ...(telefone ? [{ telefone }] : []),
+          ...(!numero && !telefone ? [{ titulo: { contains: titulo, mode: 'insensitive' as const } }] : []),
+        ],
         NOT: pedidosDoCliente(acesso.cliente),
       },
       select: { cartao: true, titulo: true, criadoEm: true },

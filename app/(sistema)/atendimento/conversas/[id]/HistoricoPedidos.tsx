@@ -239,8 +239,8 @@ function AdicionarPedido({ clienteId, aoVincular }: { clienteId: string; aoVincu
 
   return <section aria-label="Adicionar pedido ao contato" className="space-y-2 rounded-lg border border-line p-3">
     <form className="flex flex-wrap items-end gap-2" onSubmit={(evento: FormEvent) => { evento.preventDefault(); void executar(); }}>
-      <label className="grid min-w-0 flex-1 gap-1 text-xs">Número do pedido ou telefone antigo com DDD
-        <input type="search" required maxLength={40} disabled={ocupado} value={busca}
+      <label className="grid min-w-0 flex-1 gap-1 text-xs">Título do cartão, número do pedido ou telefone antigo com DDD
+        <input type="search" required maxLength={160} disabled={ocupado} value={busca}
           onChange={evento => { setBusca(evento.target.value); setResultado(undefined); setErro(''); }}
           className="w-full rounded border border-line bg-surface-muted p-2 text-sm" />
       </label>
@@ -258,7 +258,7 @@ function AdicionarPedido({ clienteId, aoVincular }: { clienteId: string; aoVincu
           aria-label={`Vincular ${pedido.titulo}`} className={`${acaoPedido} bg-success-soft text-success-ink`}>Vincular</button>
       </li>)}
     </ul>}
-    {resultado?.mais && <p className="text-xs text-muted">Há mais resultados. Busque novamente ou informe o número do pedido.</p>}
+    {resultado?.mais && <p className="text-xs text-muted">Há mais resultados. Digite um título mais específico ou informe o número do pedido.</p>}
   </section>;
 }
 
