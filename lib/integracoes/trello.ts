@@ -141,13 +141,33 @@ export async function editarCartaoTrello(codigo: string, dados: {
   const { config, original, quadro } = await cartaoParaEdicao(codigo);
   if (original.closed) throw new Error('Este cartão está arquivado.');
   if (revisaoCartao(original) !== dados.revisao) throw new Error('O cartão foi alterado no Trello. Reabra o editor antes de salvar.');
-  if (!quadro.listas.some(lista => !lista.closed && lista.id === dados.listaId)) throw new Error('Selecione uma coluna aberta do quadro.');
-  const etiquetas = new Set((await etiquetasQuadro(config, quadro.quadro)).map(e => e.id));
-  if (dados.etiquetas.some(id => !etiquetas.has(id))) throw new Error('Uma etiqueta selecionada não está mais no quadro.');
+  const mudandoColuna = original.idList !== dados.listaId;
+  if (mudandoColuna && !quadro.listas.some(lista => !lista.closed && lista.id === dados.listaId)) throw new Error('Selecione uma coluna aberta do quadro.');
+  const adicionadas = dados.etiquetas.filter(id => !original.idLabels.includes(id));
+  const removidas = original.idLabels.filter(id => !dados.etiquetas.includes(id));
+  if (adicionadas.length) {
+    const etiquetas = new Set((await etiquetasQuadro(config, quadro.quadro)).map(e => e.id));
+    if (adicionadas.some(id => !etiquetas.has(id))) throw new Error('Uma etiqueta selecionada não está mais no quadro.');
+  }
   const referencias = original.desc.split(/\r?\n/).filter(linha => /^Referência GYN [a-z\d-]+$/i.test(linha));
   const descricao = [dados.descricao, ...referencias.filter(linha => !dados.descricao.split(/\r?\n/).includes(linha))].join('\n');
   if (descricao.length > 16_000) throw new Error('A descrição excedeu o limite.');
-  const atualizado = await trello<CartaoEditavel>(config, `/cards/${original.id}`, { name: dados.nome, desc: descricao, idList: dados.listaId, idLabels: dados.etiquetas }, 'PUT');
+  const caminho = `/cards/${original.id}`;
+  const alteracoes = {
+    ...(original.name !== dados.nome ? { name: dados.nome } : {}),
+    ...(original.desc !== descricao ? { desc: descricao } : {}),
+    ...(mudandoColuna ? { idList: dados.listaId } : {}),
+  };
+  let atualizado = original;
+  if (Object.keys(alteracoes).length) atualizado = await trello<CartaoEditavel>(config, caminho, alteracoes, 'PUT');
+  for (const id of adicionadas) await trello(config, `${caminho}/idLabels?${new URLSearchParams({ value: id })}`, undefined, 'POST');
+  for (const id of removidas) await trello(config, `${caminho}/idLabels/${id}`, undefined, 'DELETE');
+  if (adicionadas.length || removidas.length) {
+    atualizado = await trello<CartaoEditavel>(config, `${caminho}?fields=name,desc,idList,idLabels,closed`);
+    if (atualizado.idLabels.length !== dados.etiquetas.length || dados.etiquetas.some(id => !atualizado.idLabels.includes(id))) {
+      throw new Error('As etiquetas mudaram no Trello. Reabra o editor para atualizar a seleção.');
+    }
+  }
   cacheQuadro = undefined;
   return { nome: atualizado.name, descricao: atualizado.desc, revisao: revisaoCartao(atualizado) };
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Paperclip, X } from 'lucide-react';
 
 type Dados = {
@@ -28,10 +28,15 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
   const [aviso, setAviso] = useState('');
   const [buscaColuna, setBuscaColuna] = useState('');
   const [buscaEtiqueta, setBuscaEtiqueta] = useState('');
+  const [tituloEditado, setTituloEditado] = useState<string>();
+  const [descricaoEditada, setDescricaoEditada] = useState<string>();
+  const nome = tituloEditado ?? dados?.nome ?? '';
+  const descricao = descricaoEditada ?? dados?.descricao ?? '';
   const colunaSelecionada = dados?.listas.find(lista => lista.id === dados.listaId);
   const colunasVisiveis = dados?.listas.filter(lista => normalizarBusca(lista.name).includes(normalizarBusca(buscaColuna)));
-  const etiquetasVisiveis = dados?.etiquetas.filter(etiqueta =>
-    normalizarBusca(etiqueta.name || etiqueta.color || 'Sem nome').includes(normalizarBusca(buscaEtiqueta)));
+  const selecionadas = dados?.etiquetas.filter(etiqueta => dados.etiquetasSelecionadas.includes(etiqueta.id)) ?? [];
+  const disponiveis = dados?.etiquetas.filter(etiqueta => !dados.etiquetasSelecionadas.includes(etiqueta.id)
+    && normalizarBusca(etiqueta.name || etiqueta.color || 'Sem nome').includes(normalizarBusca(buscaEtiqueta))) ?? [];
   const rota = `/api/atendimento/${encodeURIComponent(clienteId)}/pedidos/${encodeURIComponent(cartao)}`;
 
   useEffect(() => {
@@ -69,14 +74,33 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
     }
   }
 
-  function salvar(evento: FormEvent) {
-    evento.preventDefault();
-    if (!dados || dados.arquivado || !colunaSelecionada) return;
-    void executar('PATCH', { nome: dados.nome, descricao: dados.descricao, listaId: dados.listaId,
-      etiquetas: dados.etiquetasSelecionadas, revisao: dados.revisao }, resposta => {
-      setDados(atual => atual && { ...atual, nome: String(resposta.nome), descricao: String(resposta.descricao), revisao: String(resposta.revisao) });
-      setAviso('Cartão atualizado no Trello.');
+  function salvar(proximo: Dados, mensagem: string, aoSalvar?: () => void) {
+    void executar('PATCH', { nome: proximo.nome, descricao: proximo.descricao, listaId: proximo.listaId,
+      etiquetas: proximo.etiquetasSelecionadas, revisao: proximo.revisao }, resposta => {
+      setDados({ ...proximo, nome: String(resposta.nome), descricao: String(resposta.descricao), revisao: String(resposta.revisao) });
+      setAviso(mensagem);
+      aoSalvar?.();
     });
+  }
+
+  function solicitarFechamento() {
+    if (ocupado.current) return;
+    if (!dados || dados.arquivado || (nome.trim() === dados.nome && descricao === dados.descricao)) {
+      fechar();
+      return;
+    }
+    if (!nome.trim()) {
+      setErro('Preencha o título para salvar e fechar o cartão.');
+      return;
+    }
+    salvar({ ...dados, nome: nome.trim(), descricao }, 'Texto salvo no Trello.', fechar);
+  }
+
+  function mudarEtiqueta(id: string, marcada: boolean) {
+    if (!dados || dados.arquivado || ocupado.current) return;
+    const etiquetasSelecionadas = marcada ? [...dados.etiquetasSelecionadas, id]
+      : dados.etiquetasSelecionadas.filter(etiqueta => etiqueta !== id);
+    salvar({ ...dados, etiquetasSelecionadas }, marcada ? 'Etiqueta adicionada.' : 'Etiqueta removida.');
   }
 
   function reabrir() {
@@ -102,7 +126,7 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
   }
 
   return <dialog ref={modal} aria-labelledby="titulo-editor-trello"
-    onCancel={event => { event.preventDefault(); if (!ocupado.current) fechar(); }}
+    onCancel={event => { event.preventDefault(); solicitarFechamento(); }}
     onPaste={event => {
       const arquivo = event.clipboardData.files[0] ?? Array.from(event.clipboardData.items).find(item => item.kind === 'file')?.getAsFile();
       if (arquivo && dados && !dados.arquivado) { event.preventDefault(); selecionar(arquivo); }
@@ -110,7 +134,7 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
     className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-xl border border-line bg-surface text-foreground shadow-xl backdrop:bg-black/65">
     <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3">
       <h2 id="titulo-editor-trello" className="font-bold">Editar cartão no Trello</h2>
-      <button type="button" disabled={aguarde} onClick={fechar} aria-label="Fechar editor do Trello" className="rounded-lg p-2 hover:bg-surface-muted"><X size={19} /></button>
+      <button type="button" disabled={aguarde} onClick={solicitarFechamento} aria-label="Fechar editor do Trello" className="rounded-lg p-2 hover:bg-surface-muted"><X size={19} /></button>
     </header>
     <div className="space-y-4 p-4">
       {!dados && !erro && <p role="status" className="text-sm text-muted">Carregando cartão…</p>}
@@ -149,7 +173,10 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
                 {colunasVisiveis?.map(lista => <button type="button" key={lista.id} disabled={aguarde}
                   aria-pressed={lista.id === dados.listaId} className="block w-full rounded px-2 py-1 text-left hover:bg-surface aria-pressed:bg-surface"
                   onClick={() => {
-                    setDados({ ...dados, listaId: lista.id });
+                    if (lista.id !== dados.listaId) {
+                      if (dados.arquivado) setDados({ ...dados, listaId: lista.id });
+                      else salvar({ ...dados, listaId: lista.id }, 'Coluna atualizada no Trello.');
+                    }
                     setBuscaColuna('');
                     menuColunas.current?.querySelector('summary')?.focus();
                     if (menuColunas.current) menuColunas.current.open = false;
@@ -159,30 +186,25 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
             </div>
           </details>
         </div>
-        <form onSubmit={salvar}>
-          <fieldset disabled={aguarde || dados.arquivado} className="space-y-3">
-            <label className="grid gap-1 text-sm">Título<input required maxLength={512} className={campo} value={dados.nome}
-              onChange={event => setDados({ ...dados, nome: event.target.value })} /></label>
-            <label className="grid gap-1 text-sm">Descrição<textarea rows={6} maxLength={16000} className={campo} value={dados.descricao}
-              onChange={event => setDados({ ...dados, descricao: event.target.value })} /></label>
-            {!!dados.etiquetas.length && <fieldset className="space-y-2">
-              <legend className="mb-2 text-sm">Etiquetas do Trello</legend>
-              <input type="search" className={campo} aria-label="Pesquisar etiqueta" placeholder="Pesquisar etiqueta"
-                value={buscaEtiqueta} onChange={event => setBuscaEtiqueta(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
-              <div className="flex max-h-40 flex-wrap gap-2 overflow-auto">
-              {etiquetasVisiveis?.map(etiqueta => <label key={etiqueta.id} className="flex cursor-pointer items-center gap-2 rounded border border-line px-2 py-1 text-sm">
-                <input type="checkbox" checked={dados.etiquetasSelecionadas.includes(etiqueta.id)} onChange={event => setDados({ ...dados,
-                  etiquetasSelecionadas: event.target.checked ? [...dados.etiquetasSelecionadas, etiqueta.id]
-                    : dados.etiquetasSelecionadas.filter(id => id !== etiqueta.id) })} />
-                {etiqueta.name || etiqueta.color || 'Sem nome'}
-              </label>)}
-              {!etiquetasVisiveis?.length && <p className="text-sm text-muted">Nenhuma etiqueta encontrada.</p>}
-              </div>
-            </fieldset>}
-            <button type="submit" disabled={!colunaSelecionada} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Salvar cartão</button>
+        <fieldset disabled={aguarde || dados.arquivado} className="space-y-3">
+          <label className="grid gap-1 text-sm">Título<input required maxLength={512} className={campo} value={nome}
+            onChange={event => setTituloEditado(event.target.value)} /></label>
+          <label className="grid gap-1 text-sm">Descrição<textarea rows={6} maxLength={16000} className={campo} value={descricao}
+            onChange={event => setDescricaoEditada(event.target.value)} /></label>
+          {!dados.arquivado && <p className="text-xs text-muted">O título e a descrição são salvos ao fechar o editor.</p>}
+          {!!dados.etiquetas.length && <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-semibold">Etiquetas do Trello</legend>
+            <GrupoEtiquetas titulo="Selecionadas" etiquetas={selecionadas} marcada mudar={mudarEtiqueta}
+              vazio="Nenhuma etiqueta selecionada." />
+            <div className="border-t border-line pt-2">
+              <input type="search" className={campo} aria-label="Pesquisar etiqueta disponível" placeholder="Pesquisar etiqueta disponível"
+                value={buscaEtiqueta} onChange={event => setBuscaEtiqueta(event.target.value)} />
+            </div>
+            <GrupoEtiquetas titulo="Disponíveis" etiquetas={disponiveis} marcada={false} mudar={mudarEtiqueta}
+              vazio={buscaEtiqueta.trim() ? 'Nenhuma etiqueta encontrada.' : 'Nenhuma etiqueta disponível.'} />
           </fieldset>
-        </form>
+          }
+        </fieldset>
         {!!dados.espelhos.length && <section aria-label="Espelhos do cartão" className="space-y-2 border-t border-line pt-3">
           <h3 className="text-sm font-semibold">Espelhos</h3>
           {dados.espelhos.map(espelho => <div key={espelho.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -200,4 +222,19 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
       </>}
     </div>
   </dialog>;
+}
+
+function GrupoEtiquetas({ titulo, etiquetas, marcada, mudar, vazio }: {
+  titulo: string; etiquetas: Dados['etiquetas']; marcada: boolean; mudar: (id: string, marcada: boolean) => void; vazio: string;
+}) {
+  return <fieldset className="space-y-1">
+    <legend className="text-xs font-semibold text-muted">{titulo}</legend>
+    <div className="flex max-h-40 flex-wrap gap-2 overflow-auto">
+      {etiquetas.map(etiqueta => <label key={etiqueta.id} className={`flex cursor-pointer items-center gap-2 rounded border border-line px-2 py-1 text-sm ${marcada ? 'bg-info-soft text-info-ink' : ''}`}>
+        <input type="checkbox" checked={marcada} onChange={event => mudar(etiqueta.id, event.target.checked)} />
+        {etiqueta.name || etiqueta.color || 'Sem nome'}
+      </label>)}
+      {!etiquetas.length && <p className="text-xs text-muted">{vazio}</p>}
+    </div>
+  </fieldset>;
 }
