@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, ExternalLink, Pencil, Plus, UserPlus, X } from 'lucide-react';
+import { ChevronDown, Columns3, ExternalLink, Pencil, Plus, Tag, UserPlus, X } from 'lucide-react';
 import { exibirTelefone } from '@/lib/atendimento/regras';
 import EditorCartaoTrello from './EditorCartaoTrello';
 
@@ -266,21 +266,29 @@ function ColunasPedido({ situacao, carregando }: { situacao?: Situacao; carregan
   if (!situacao?.colunas.length) return <p className="text-xs text-muted">
     {carregando ? 'Consultando colunas do Trello…' : 'Coluna do Trello indisponível.'}
   </p>;
-  return <div className="space-y-1">
+  return <div className="space-y-2">
     {situacao.estado === 'andamento' && <p className="text-xs font-semibold text-warning-ink">Em andamento</p>}
-    <ul aria-label="Colunas no Trello" className="flex flex-wrap gap-1.5">
-      {situacao.colunas.map(coluna => <li key={`${coluna.nome}:${coluna.cartao}`}>
-        <span className="inline-block rounded border border-line bg-surface-muted px-2 py-1 text-xs text-secondary">
+    <div className="space-y-1">
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-violet-ink">
+        <Columns3 size={13} aria-hidden="true" />Colunas do Trello
+      </p>
+      <ul aria-label="Colunas do Trello" className="flex flex-wrap gap-1.5">
+        {situacao.colunas.map(coluna => <li key={`${coluna.nome}:${coluna.cartao}`}
+          className="rounded border border-violet-line bg-violet-soft px-2 py-1 text-xs text-violet-ink">
           {coluna.nome}{coluna.arquivado ? ' · arquivado' : ''}
-        </span>
-      </li>)}
-    </ul>
-    {!!situacao.etiquetas?.length && <ul aria-label="Etiquetas no Trello" className="flex flex-wrap gap-1.5">
-      {situacao.etiquetas.map(etiqueta => <li key={etiqueta.id} className={`rounded border border-current/25 px-2 py-1 text-xs font-semibold ${
-        etiqueta.financeiro === 'total' ? 'bg-success-soft text-success-ink'
-          : etiqueta.financeiro === 'entrada' ? 'bg-warning-soft text-warning-ink' : 'bg-surface-muted text-secondary'
-      }`}>{etiqueta.nome}</li>)}
-    </ul>}
-    {situacao.etiquetas?.length === 0 && <p className="text-xs text-muted">Sem etiquetas no Trello</p>}
+        </li>)}
+      </ul>
+    </div>
+    {situacao.etiquetas && <div className="space-y-1 border-t border-line pt-2">
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
+        <Tag size={13} aria-hidden="true" />Etiquetas
+      </p>
+      {situacao.etiquetas.length > 0 ? <ul aria-label="Etiquetas do Trello" className="flex flex-wrap gap-1.5">
+        {situacao.etiquetas.map(etiqueta => <li key={etiqueta.id} className={`rounded-full border border-current/25 px-2 py-1 text-xs font-semibold ${
+          etiqueta.financeiro === 'total' ? 'bg-success-soft text-success-ink'
+            : etiqueta.financeiro === 'entrada' ? 'bg-warning-soft text-warning-ink' : 'bg-surface-muted text-secondary'
+        }`}>{etiqueta.nome}</li>)}
+      </ul> : <p className="text-xs text-muted">Sem etiquetas</p>}
+    </div>}
   </div>;
 }
