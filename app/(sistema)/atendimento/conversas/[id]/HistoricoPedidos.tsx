@@ -1,14 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, X } from 'lucide-react';
+import { ChevronDown, ExternalLink, Pencil, UserPlus, X } from 'lucide-react';
 import { exibirTelefone } from '@/lib/atendimento/regras';
 import EditorCartaoTrello from './EditorCartaoTrello';
 
 type Contato = { id: string; nome: string; telefone?: string | null };
 type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string; vinculos: { cliente: Contato }[] };
-type Situacao = { colunas: { nome: string; cartao: string; arquivado: boolean }[]; estado: 'aberto' | 'entregue' | null };
+type Situacao = {
+  colunas: { nome: string; cartao: string; arquivado: boolean }[];
+  estado: 'andamento' | 'entregue' | null;
+  etiquetas?: { id: string; nome: string; financeiro: 'total' | 'entrada' | null }[];
+};
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' });
+const acaoPedido = 'inline-flex items-center gap-1.5 rounded border border-current/25 px-2 py-1.5 text-xs font-semibold hover:underline disabled:opacity-50';
 
 export default function HistoricoPedidos({ cliente, fechar }: {
   cliente: { id: string; nome: string }; fechar: () => void;
@@ -124,20 +129,31 @@ export default function HistoricoPedidos({ cliente, fechar }: {
       {mensagem && <p role="status" className="text-sm text-success-ink">{mensagem}</p>}
       {erroVinculo && <p role="alert" className="text-sm text-danger-ink">{erroVinculo}</p>}
       {!!atual?.pedidos.length && <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
-        {atual.pedidos.map(pedido => <li key={pedido.cartao}>
-          <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
-            className="flex items-start justify-between gap-3 px-3 py-2.5 hover:bg-surface-muted">
-            <div className="min-w-0 space-y-1">
+        {atual.pedidos.map(pedido => {
+          const situacao = situacoesAtuais?.itens?.[pedido.cartao];
+          return <li key={pedido.cartao}>
+          <details className="group">
+            <summary className={`flex cursor-pointer list-none items-start justify-between gap-3 px-3 py-2.5 hover:bg-surface-muted [&::-webkit-details-marker]:hidden ${situacao?.estado === 'andamento' ? 'bg-warning-soft' : ''}`}>
+            <div className="min-w-0 space-y-1.5">
               <p className="break-words text-sm font-semibold">{pedido.titulo}</p>
               {pedido.resumo && <p className="break-words text-sm text-muted">{pedido.resumo}</p>}
               <time dateTime={pedido.criadoEm} className="block text-xs text-muted">{data.format(new Date(pedido.criadoEm))}</time>
+              <ColunasPedido situacao={situacao} carregando={!situacoesAtuais} />
             </div>
-            <ExternalLink size={16} className="mt-0.5 shrink-0 text-primary-ink" aria-hidden="true" />
-          </a>
-          <div className="space-y-2 px-3 pb-3">
-            <ColunasPedido situacao={situacoesAtuais?.itens?.[pedido.cartao]} carregando={!situacoesAtuais} />
-            <button type="button" onClick={() => setCartaoEditando(pedido.cartao)}
-              className="mr-2 rounded border border-line px-2 py-1.5 text-xs font-semibold text-primary-ink hover:bg-surface-muted">Editar cartão</button>
+            <ChevronDown size={16} className="mt-0.5 shrink-0 text-secondary group-open:rotate-180" aria-hidden="true" />
+            </summary>
+          <div className="space-y-2 border-t border-line px-3 py-2.5">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setCartaoEditando(pedido.cartao)}
+                className={`${acaoPedido} bg-info-soft text-info-ink`}><Pencil size={14} aria-hidden="true" />Editar cartão</button>
+              <button type="button" disabled={salvando} aria-expanded={editando === pedido.cartao}
+                onClick={() => { setEditando(editando === pedido.cartao ? null : pedido.cartao); setBusca(''); setAchados(undefined); setErroVinculo(''); }}
+                className={`${acaoPedido} bg-success-soft text-success-ink`}>
+                <UserPlus size={14} aria-hidden="true" />{editando === pedido.cartao ? 'Cancelar vínculo' : 'Vincular outro contato'}
+              </button>
+              <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
+                className={`${acaoPedido} bg-surface-muted text-secondary`}><ExternalLink size={14} aria-hidden="true" />Ver pedido no Trello</a>
+            </div>
             {!!pedido.vinculos.length && <ul aria-label="Contatos vinculados manualmente" className="space-y-1">
               {pedido.vinculos.map(({ cliente: contato }) => <li key={contato.id} className="flex items-center justify-between gap-2 text-xs">
                 <span>{contato.nome}</span>
@@ -145,11 +161,6 @@ export default function HistoricoPedidos({ cliente, fechar }: {
                   aria-label={`Desvincular ${contato.nome}`} className="rounded p-1 text-danger-ink hover:bg-surface-muted"><X size={15} /></button>
               </li>)}
             </ul>}
-            <button type="button" disabled={salvando} aria-expanded={editando === pedido.cartao}
-              onClick={() => { setEditando(editando === pedido.cartao ? null : pedido.cartao); setBusca(''); setAchados(undefined); setErroVinculo(''); }}
-              className="rounded border border-line px-2 py-1.5 text-xs font-semibold text-primary-ink hover:bg-surface-muted">
-              {editando === pedido.cartao ? 'Cancelar vínculo' : 'Vincular outro contato'}
-            </button>
             {editando === pedido.cartao && <div className="space-y-2">
               <input type="search" aria-label="Buscar contato para vincular" placeholder="Buscar nome ou telefone" value={busca} maxLength={120}
                 onChange={event => setBusca(event.target.value)} disabled={salvando}
@@ -169,7 +180,9 @@ export default function HistoricoPedidos({ cliente, fechar }: {
                   </ul>)}
             </div>}
           </div>
-        </li>)}
+          </details>
+        </li>;
+        })}
       </ul>}
       {(pagina > 0 || atual?.mais) && <div className="flex justify-between gap-2 text-sm">
         <button type="button" disabled={!pagina || !atual} onClick={() => setPagina(n => n - 1)} className="rounded border border-line px-3 py-2 disabled:opacity-40">Anterior</button>
@@ -186,19 +199,21 @@ function ColunasPedido({ situacao, carregando }: { situacao?: Situacao; carregan
   if (!situacao?.colunas.length) return <p className="text-xs text-muted">
     {carregando ? 'Consultando colunas do Trello…' : 'Coluna do Trello indisponível.'}
   </p>;
-  const texto = situacao.estado === 'aberto' ? 'Valor em aberto no Trello'
-    : situacao.estado === 'entregue' ? 'Entregue, sem pendência no Trello' : null;
   return <div className="space-y-1">
-    {texto && <p className={`flex items-center gap-2 text-xs font-semibold ${situacao.estado === 'aberto' ? 'text-danger-ink' : 'text-success-ink'}`}>
-      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />{texto}
-    </p>}
+    {situacao.estado === 'andamento' && <p className="text-xs font-semibold text-warning-ink">Em andamento</p>}
     <ul aria-label="Colunas no Trello" className="flex flex-wrap gap-1.5">
       {situacao.colunas.map(coluna => <li key={`${coluna.nome}:${coluna.cartao}`}>
-        <a href={`https://trello.com/c/${encodeURIComponent(coluna.cartao)}`} target="_blank" rel="noreferrer"
-          className="inline-block rounded border border-line bg-surface-muted px-2 py-1 text-xs text-secondary hover:underline">
+        <span className="inline-block rounded border border-line bg-surface-muted px-2 py-1 text-xs text-secondary">
           {coluna.nome}{coluna.arquivado ? ' · arquivado' : ''}
-        </a>
+        </span>
       </li>)}
     </ul>
+    {!!situacao.etiquetas?.length && <ul aria-label="Etiquetas no Trello" className="flex flex-wrap gap-1.5">
+      {situacao.etiquetas.map(etiqueta => <li key={etiqueta.id} className={`rounded border border-current/25 px-2 py-1 text-xs font-semibold ${
+        etiqueta.financeiro === 'total' ? 'bg-success-soft text-success-ink'
+          : etiqueta.financeiro === 'entrada' ? 'bg-warning-soft text-warning-ink' : 'bg-surface-muted text-secondary'
+      }`}>{etiqueta.nome}</li>)}
+    </ul>}
+    {situacao.etiquetas?.length === 0 && <p className="text-xs text-muted">Sem etiquetas no Trello</p>}
   </div>;
 }
