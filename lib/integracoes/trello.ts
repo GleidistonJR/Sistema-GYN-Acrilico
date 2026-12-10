@@ -161,6 +161,17 @@ export async function anexarAoCartaoTrello(codigo: string, arquivo: File) {
   return trello<{ id: string; name: string }>(config, `/cards/${original.id}/attachments`, form);
 }
 
+export async function reabrirCartaoTrello(codigo: string, listaId: string, revisao: string) {
+  const { config, original, quadro } = await cartaoParaEdicao(codigo);
+  if (revisaoCartao(original) !== revisao) throw new Error('O cartão foi alterado no Trello. Reabra o editor para atualizar os dados.');
+  if (!quadro.listas.some(lista => !lista.closed && lista.id === listaId)) throw new Error('Selecione uma coluna aberta para reabrir o cartão.');
+  const atualizado = await trello<CartaoEditavel>(config, `/cards/${original.id}`, { closed: false, idList: listaId }, 'PUT');
+  if (atualizado.closed || atualizado.idList !== listaId) throw new Error('O Trello não confirmou a reabertura na coluna selecionada.');
+  cacheQuadro = undefined;
+  return { revisao: revisaoCartao(atualizado), listaId: atualizado.idList, nome: atualizado.name,
+    descricao: atualizado.desc, etiquetasSelecionadas: atualizado.idLabels };
+}
+
 export async function arquivarEspelhoTrello(codigo: string, espelhoId: string) {
   const { config, original, quadro, ler } = await cartaoParaEdicao(codigo);
   const espelho = await ler(espelhoId);

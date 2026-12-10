@@ -1,11 +1,12 @@
 import { prisma } from '@/lib/prisma';
 import { pedidosDoCliente } from '@/lib/integracoes/pedidosCliente.mjs';
-import { anexarAoCartaoTrello, arquivarEspelhoTrello, dadosEditorTrello, editarCartaoTrello, LIMITE_ANEXO_TRELLO } from '@/lib/integracoes/trello';
+import { anexarAoCartaoTrello, arquivarEspelhoTrello, dadosEditorTrello, editarCartaoTrello, LIMITE_ANEXO_TRELLO, reabrirCartaoTrello } from '@/lib/integracoes/trello';
 import { acessoConversa, mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 
 type Contexto = { params: Promise<{ id: string; cartao: string }> };
 const json = (dados: object, status = 200) => Response.json(dados, { status, headers: privado });
 const idTrello = (valor: unknown): valor is string => typeof valor === 'string' && /^[a-f\d]{24}$/i.test(valor);
+const revisaoValida = (valor: unknown): valor is string => typeof valor === 'string' && /^[a-f\d]{64}$/i.test(valor);
 
 async function pedidoDaConversa({ params }: Contexto) {
   const { id, cartao } = await params;
@@ -36,10 +37,14 @@ export async function PATCH(request: Request, contexto: Contexto) {
       await arquivarEspelhoTrello(pedido.cartao, dados.espelhoId);
       return json({ ok: true });
     }
+    if (dados?.acao === 'reabrirCartao') {
+      if (!idTrello(dados.listaId) || !revisaoValida(dados.revisao)) return json({ erro: 'Selecione uma coluna aberta.' }, 400);
+      return json(await reabrirCartaoTrello(pedido.cartao, dados.listaId, dados.revisao));
+    }
     if (typeof dados?.nome !== 'string' || !dados.nome.trim() || dados.nome.length > 512
       || typeof dados.descricao !== 'string' || dados.descricao.length > 16_000
       || !idTrello(dados.listaId) || !Array.isArray(dados.etiquetas) || dados.etiquetas.length > 100
-      || !dados.etiquetas.every(idTrello) || typeof dados.revisao !== 'string' || !/^[a-f\d]{64}$/i.test(dados.revisao)) {
+      || !dados.etiquetas.every(idTrello) || !revisaoValida(dados.revisao)) {
       return json({ erro: 'Confira os dados do cartão.' }, 400);
     }
     const resultado = await editarCartaoTrello(pedido.cartao, {
