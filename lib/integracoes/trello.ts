@@ -1,5 +1,6 @@
 import 'server-only';
 import { ErroPlataforma } from './bling';
+import { numeroPedido } from './pedidosCliente.mjs';
 
 export function configuracaoTrello() {
   const { TRELLO_API_KEY: chave, TRELLO_TOKEN: token, TRELLO_LISTA_PEDIDOS: lista } = process.env;
@@ -45,4 +46,71 @@ export function urlCartao(valor: string) {
     throw new Error('O Trello não retornou um link de cartão válido.');
   }
   return valor;
+}
+
+type ListaPedido = { id: string; name: string; closed: boolean };
+type LocalCartao = { id: string; idList: string; shortLink: string; closed: boolean; mirrorSourceId?: string | null };
+type CartaoFinanceiro = LocalCartao & { name: string };
+const nomeNormalizado = (nome: string) => nome.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+const listaFinanceira = (nome: string) => /^(?:financeiro\b|antigos nao pagos$)/.test(nomeNormalizado(nome));
+const listaEntrega = (nome: string) => /^entregues?(?:\s|$)/.test(nomeNormalizado(nome));
+type QuadroPedidos = { listas: ListaPedido[]; financeiro: CartaoFinanceiro[]; financeiroCompleto: boolean };
+let cacheQuadro: { chave: string; expira: number; consulta: Promise<QuadroPedidos> } | undefined;
+
+function quadroPedidos(config: TrelloConfig) {
+  if (cacheQuadro?.chave === config.lista && cacheQuadro.expira > Date.now()) return cacheQuadro.consulta;
+  const consulta = (async () => {
+    const quadro = await quadroTrello(config);
+    const listas = await trello<ListaPedido[]>(config, `/boards/${quadro}/lists?filter=all&fields=name,closed`);
+    const consultas = await Promise.allSettled(listas.filter(lista => !lista.closed && listaFinanceira(lista.name))
+      .map(lista => trello<CartaoFinanceiro[]>(config, `/lists/${lista.id}/cards?fields=id,idList,name,shortLink,closed,mirrorSourceId`)));
+    const financeiro = consultas.flatMap(resultado => resultado.status === 'fulfilled' ? resultado.value : []);
+    return { listas, financeiro, financeiroCompleto: consultas.length > 0
+      && consultas.every(resultado => resultado.status === 'fulfilled' && resultado.value.length < 1000) };
+  })();
+  cacheQuadro = { chave: config.lista, expira: Date.now() + 20_000, consulta };
+  void consulta.catch(() => { if (cacheQuadro?.consulta === consulta) cacheQuadro = undefined; });
+  return consulta;
+}
+
+async function consultarLocais(config: TrelloConfig, ids: string[]) {
+  const unicos = [...new Set(ids)].filter(id => /^[a-z\d]{1,100}$/i.test(id));
+  const lotes = Array.from({ length: Math.ceil(unicos.length / 10) }, (_, indice) => unicos.slice(indice * 10, indice * 10 + 10));
+  const resultados = await Promise.all(lotes.map(async lote => {
+    const campos = new URLSearchParams({ fields: 'id,idList,shortLink,closed,mirrorSourceId' });
+    const urls = lote.map(id => `/cards/${id}?${campos}`).join(',');
+    const dados = await trello<{ 200?: LocalCartao }[]>(config, '/batch?' + new URLSearchParams({ urls }));
+    return dados.flatMap((resultado, i) => resultado[200]?.idList ? [[lote[i], resultado[200]] as const] : []);
+  }));
+  return new Map(resultados.flat());
+}
+
+export async function situacaoPedidosTrello(pedidos: { cartao: string; numero: string | null }[]) {
+  const config = configuracaoTrello();
+  if (!config) throw new Error('Integração do Trello indisponível.');
+  const [quadro, locais] = await Promise.all([quadroPedidos(config), consultarLocais(config, pedidos.map(p => p.cartao))]);
+  const fontes = await consultarLocais(config, [...locais.values()].flatMap(local => local.mirrorSourceId ? [local.mirrorSourceId] : []));
+  const listas = new Map(quadro.listas.map(lista => [lista.id, lista]));
+
+  return Object.fromEntries(pedidos.map(pedido => {
+    const local = locais.get(pedido.cartao);
+    const fonte = local?.mirrorSourceId ? fontes.get(local.mirrorSourceId) : local;
+    const copiaFinanceira = quadro.financeiro.filter(cartao => !cartao.closed && (
+      cartao.id === local?.id || cartao.mirrorSourceId === fonte?.id && !!fonte
+      || pedido.numero && numeroPedido(cartao.name?.split(/[-–—]/, 1)[0]) === pedido.numero
+    ));
+    const resultados = new Map<string, { nome: string; cartao: string; arquivado: boolean }>();
+    for (const cartao of [local, fonte, ...copiaFinanceira]) {
+      if (!cartao) continue;
+      const lista = listas.get(cartao.idList);
+      if (lista && !resultados.has(lista.id)) {
+        resultados.set(lista.id, { nome: lista.name, cartao: cartao.shortLink, arquivado: cartao.closed || lista.closed });
+      }
+    }
+    const colunas = [...resultados.values()];
+    const aberto = colunas.some(coluna => !coluna.arquivado && listaFinanceira(coluna.nome));
+    const entregue = quadro.financeiroCompleto && !!local && !!fonte
+      && colunas.length > 0 && colunas.every(coluna => listaEntrega(coluna.nome));
+    return [pedido.cartao, { colunas, estado: aberto ? 'aberto' : entregue ? 'entregue' : null }];
+  }));
 }

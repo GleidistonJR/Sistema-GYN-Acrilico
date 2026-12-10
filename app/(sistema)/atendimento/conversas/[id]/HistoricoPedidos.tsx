@@ -6,6 +6,7 @@ import { exibirTelefone } from '@/lib/atendimento/regras';
 
 type Contato = { id: string; nome: string; telefone?: string | null };
 type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string; vinculos: { cliente: Contato }[] };
+type Situacao = { colunas: { nome: string; cartao: string; arquivado: boolean }[]; estado: 'aberto' | 'entregue' | null };
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
 export default function HistoricoPedidos({ cliente, fechar }: {
@@ -14,6 +15,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [pagina, setPagina] = useState(0);
   const [resultado, setResultado] = useState<{ pagina: number; pedidos: Pedido[]; mais?: boolean; erro?: string }>();
+  const [situacoes, setSituacoes] = useState<{ chave: string; itens?: Record<string, Situacao> }>();
   const [atualizacao, setAtualizacao] = useState(0);
   const [editando, setEditando] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
@@ -24,6 +26,8 @@ export default function HistoricoPedidos({ cliente, fechar }: {
   const envio = useRef(false);
   const termo = busca.trim();
   const atual = resultado?.pagina === pagina ? resultado : undefined;
+  const chaveSituacoes = `${pagina}:${atualizacao}`;
+  const situacoesAtuais = situacoes?.chave === chaveSituacoes ? situacoes : undefined;
 
   useEffect(() => {
     const modal = dialogo.current;
@@ -47,6 +51,18 @@ export default function HistoricoPedidos({ cliente, fechar }: {
     void carregar();
     return () => controle.abort();
   }, [cliente.id, pagina, atualizacao]);
+
+  useEffect(() => {
+    const controle = new AbortController();
+    const url = `/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos?offset=${pagina * 30}&situacao=1`;
+    fetch(url, { signal: controle.signal, cache: 'no-store' })
+      .then(async resposta => {
+        const dados = resposta.ok ? await resposta.json() : null;
+        if (!controle.signal.aborted) setSituacoes({ chave: chaveSituacoes, itens: dados?.situacoes });
+      })
+      .catch(() => { if (!controle.signal.aborted) setSituacoes({ chave: chaveSituacoes }); });
+    return () => controle.abort();
+  }, [cliente.id, pagina, chaveSituacoes]);
 
   useEffect(() => {
     if (!editando || termo.length < 2) return;
@@ -117,6 +133,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
             <ExternalLink size={16} className="mt-0.5 shrink-0 text-primary-ink" aria-hidden="true" />
           </a>
           <div className="space-y-2 px-3 pb-3">
+            <ColunasPedido situacao={situacoesAtuais?.itens?.[pedido.cartao]} carregando={!situacoesAtuais} />
             {!!pedido.vinculos.length && <ul aria-label="Contatos vinculados manualmente" className="space-y-1">
               {pedido.vinculos.map(({ cliente: contato }) => <li key={contato.id} className="flex items-center justify-between gap-2 text-xs">
                 <span>{contato.nome}</span>
@@ -156,4 +173,25 @@ export default function HistoricoPedidos({ cliente, fechar }: {
       </div>}
     </div>
   </dialog>;
+}
+
+function ColunasPedido({ situacao, carregando }: { situacao?: Situacao; carregando: boolean }) {
+  if (!situacao?.colunas.length) return <p className="text-xs text-muted">
+    {carregando ? 'Consultando colunas do Trello…' : 'Coluna do Trello indisponível.'}
+  </p>;
+  const texto = situacao.estado === 'aberto' ? 'Valor em aberto no Trello'
+    : situacao.estado === 'entregue' ? 'Entregue, sem pendência no Trello' : null;
+  return <div className="space-y-1">
+    {texto && <p className={`flex items-center gap-2 text-xs font-semibold ${situacao.estado === 'aberto' ? 'text-danger-ink' : 'text-success-ink'}`}>
+      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />{texto}
+    </p>}
+    <ul aria-label="Colunas no Trello" className="flex flex-wrap gap-1.5">
+      {situacao.colunas.map(coluna => <li key={`${coluna.nome}:${coluna.cartao}`}>
+        <a href={`https://trello.com/c/${encodeURIComponent(coluna.cartao)}`} target="_blank" rel="noreferrer"
+          className="inline-block rounded border border-line bg-surface-muted px-2 py-1 text-xs text-secondary hover:underline">
+          {coluna.nome}{coluna.arquivado ? ' · arquivado' : ''}
+        </a>
+      </li>)}
+    </ul>
+  </div>;
 }

@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { acessoConversa, mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 import { telefonePedido } from '@/lib/integracoes/pedidosCliente.mjs';
+import { situacaoPedidosTrello } from '@/lib/integracoes/trello';
 
 function pedidosDoCliente(cliente: { id: string; telefone: string | null }) {
   const telefone = telefonePedido(cliente.telefone);
@@ -16,16 +17,24 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const acesso = await acessoConversa(id);
   if (!acesso) return Response.json({ erro: 'Conversa indisponível.' }, { status: 403, headers: privado });
-  const offset = Number(new URL(request.url).searchParams.get('offset') ?? 0);
+  const query = new URL(request.url).searchParams;
+  const offset = Number(query.get('offset') ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0) return Response.json({ erro: 'Página inválida.' }, { status: 400, headers: privado });
   const registros = await prisma.pedidoCliente.findMany({
     where: pedidosDoCliente(acesso.cliente),
     orderBy: [{ criadoEm: 'desc' }, { cartao: 'desc' }],
-    select: { cartao: true, titulo: true, resumo: true, criadoEm: true,
+    select: { cartao: true, titulo: true, numero: true, resumo: true, criadoEm: true,
       vinculos: { orderBy: { cliente: { nome: 'asc' } }, select: { cliente: { select: { id: true, nome: true } } } } },
     skip: offset,
     take: 31,
   });
+  if (query.get('situacao') === '1') {
+    try {
+      return Response.json({ situacoes: registros.length ? await situacaoPedidosTrello(registros.slice(0, 30)) : {} }, { headers: privado });
+    } catch {
+      return Response.json({ erro: 'Colunas do Trello indisponíveis no momento.' }, { status: 502, headers: privado });
+    }
+  }
   return Response.json({ pedidos: registros.slice(0, 30), mais: registros.length > 30 }, { headers: privado });
 }
 
