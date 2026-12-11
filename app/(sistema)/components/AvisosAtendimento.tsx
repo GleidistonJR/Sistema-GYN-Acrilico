@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { Bell, BellOff, MessageSquare, Monitor } from 'lucide-react';
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 
 type ConversaPendente = {
   clienteId: string; nomeCliente: string; mensagemId: string | null; recebidaEm: string | null; previa: string;
@@ -12,6 +12,7 @@ export type AvisoInterno = { colegaId: string; nome: string; mensagemId: number;
 export type HistoricoAvisos = { usuarioId: string; consultadoEm: number; mensagens: Map<string, string | null> };
 const JanelaChatInterno = dynamic(() => import('../chat-interno/JanelaChatInterno'));
 const abrirChat = 'chat-interno:abrir';
+const linkConversa = (id: string) => '/atendimento?fila=meus&cliente=' + encodeURIComponent(id);
 
 export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno, atendimento, paginaChat }: {
   usuarioId: string;
@@ -23,12 +24,38 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
   const chave = 'gyn:avisos-atendimento:' + usuarioId;
   const [ativos, setAtivos] = useState<boolean | null>(null);
   const [total, setTotal] = useState(0);
+  const [painelAberto, setPainelAberto] = useState(false);
+  const [conversas, setConversas] = useState<ConversaPendente[] | null>(null);
+  const [erroConversas, setErroConversas] = useState(false);
+  const areaAvisos = useRef<HTMLDivElement>(null);
+  const botaoAvisos = useRef<HTMLButtonElement>(null);
+  const painelId = useId();
+  const consultarSilenciado = atendimento && painelAberto && ativos === false;
   const [totalInternas, setTotalInternas] = useState(0);
   const [permissao, setPermissao] = useState<NotificationPermission | null>(null);
   const [janela, setJanela] = useState<{ colegaId: string | null; minimizada: boolean } | null>(null);
   const [novoInterno, setNovoInterno] = useState<AvisoInterno | null>(null);
   const janelaAberta = janela !== null;
   const janelaExpandida = janelaAberta && !janela.minimizada;
+
+  useEffect(() => {
+    if (!painelAberto) return;
+    function fecharFora(evento: PointerEvent) {
+      if (evento.target instanceof Node && !areaAvisos.current?.contains(evento.target)) setPainelAberto(false);
+    }
+    function fecharComEscape(evento: KeyboardEvent) {
+      if (evento.key !== 'Escape' || !areaAvisos.current?.contains(document.activeElement)) return;
+      evento.preventDefault();
+      setPainelAberto(false);
+      botaoAvisos.current?.focus();
+    }
+    document.addEventListener('pointerdown', fecharFora);
+    document.addEventListener('keydown', fecharComEscape);
+    return () => {
+      document.removeEventListener('pointerdown', fecharFora);
+      document.removeEventListener('keydown', fecharComEscape);
+    };
+  }, [painelAberto]);
 
   useEffect(() => {
     if (!chatInterno) return;
@@ -73,7 +100,7 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
   }
 
   useEffect(() => {
-    if (!ativos && !(ativos === false && chatInterno && (janelaAberta || paginaChat))) return;
+    if (!ativos && !consultarSilenciado && !(ativos === false && chatInterno && (janelaAberta || paginaChat))) return;
     let requisicao: AbortController | undefined;
     let espera: ReturnType<typeof setTimeout>;
 
@@ -84,10 +111,12 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
       const consultadoEm = Date.now();
       try {
         const resposta = await fetch('/api/atendimento/nao-lidas', { cache: 'no-store', signal: controller.signal });
-        if (!resposta.ok) return;
+        if (!resposta.ok) throw new Error();
         const dados: { total: number; conversas: ConversaPendente[]; internas?: AvisoInterno[] } = await resposta.json();
         if (controller.signal.aborted) return;
         setTotal(dados.total);
+        setConversas([...dados.conversas].sort((a, b) => (b.recebidaEm ?? '').localeCompare(a.recebidaEm ?? '')));
+        setErroConversas(false);
         const internas = dados.internas ?? [];
         setTotalInternas(internas.length);
         setNovoInterno(atual => atual && internas.some(item => item.mensagemId === atual.mensagemId) ? atual : null);
@@ -97,7 +126,7 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
           ...dados.conversas.map(item => ({
             chave: 'atendimento:' + item.clienteId, id: item.mensagemId, recebidaEm: item.recebidaEm,
             titulo: item.nomeCliente || 'Nova mensagem no Atendimento', previa: item.previa,
-            abrir: () => window.location.assign('/atendimento?fila=meus&cliente=' + encodeURIComponent(item.clienteId)),
+            abrir: () => window.location.assign(linkConversa(item.clienteId)),
           })),
           ...internas.map(item => ({
             chave: 'interno:' + item.colegaId, id: String(item.mensagemId), recebidaEm: item.recebidaEm,
@@ -143,7 +172,7 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
           };
         }
       } catch {
-        // Mantém a última contagem até a próxima atualização.
+        if (!controller.signal.aborted) setErroConversas(true);
       }
     }
 
@@ -167,12 +196,12 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
       window.removeEventListener('atendimento:atualizar', agendar);
       window.removeEventListener('chat-interno:atualizar-avisos', agendar);
     };
-  }, [ativos, chatInterno, historicoRef, janelaAberta, janelaExpandida, paginaChat, usuarioId]);
+  }, [ativos, consultarSilenciado, chatInterno, historicoRef, janelaAberta, janelaExpandida, paginaChat, usuarioId]);
 
   const pendentes = ativos ? total : 0;
   const aviso = pendentes
     ? pendentes + (pendentes === 1 ? ' cliente com mensagens não lidas' : ' clientes com mensagens não lidas')
-    : 'Meus clientes no Atendimento';
+    : 'Avisos do Atendimento';
   const Icone = ativos === false ? BellOff : Bell;
   const pendentesInternas = ativos ? totalInternas : 0;
   const avisoInterno = pendentesInternas ? `Chat interno, ${pendentesInternas} conversa(s) com mensagens não lidas` : 'Chat interno';
@@ -191,13 +220,38 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
         selecionar={colegaId => setJanela({ colegaId, minimizada: false })}
         alternar={() => setJanela(atual => atual && { ...atual, minimizada: !atual.minimizada })}
         fechar={() => { setJanela(null); setNovoInterno(null); }} />}
-      {atendimento && <Link href="/atendimento?fila=meus" aria-label={aviso} title={aviso}
-        className={`relative grid size-9 place-items-center rounded-md hover:bg-surface-muted ${pendentes ? 'text-success-ink' : 'text-secondary'}`}>
-        <Icone size={19} aria-hidden="true" />
-        {pendentes > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-chat-action px-1 text-center text-[10px] leading-4 font-semibold text-white">
-          {pendentes > 99 ? '99+' : pendentes}
-        </span>}
-      </Link>}
+      {atendimento && <div ref={areaAvisos}>
+        <button ref={botaoAvisos} type="button" aria-label="Avisos do Atendimento" title={aviso}
+          aria-expanded={painelAberto} aria-controls={painelAberto ? painelId : undefined}
+          onClick={() => setPainelAberto(aberto => !aberto)}
+          className={`relative grid size-9 place-items-center rounded-md hover:bg-surface-muted aria-expanded:bg-surface-muted ${pendentes ? 'text-success-ink' : 'text-secondary'}`}>
+          <Icone size={19} aria-hidden="true" />
+          {pendentes > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-chat-action px-1 text-center text-[10px] leading-4 font-semibold text-white">
+            {pendentes > 99 ? '99+' : pendentes}
+          </span>}
+        </button>
+        {painelAberto && <section id={painelId} aria-label="Mensagens não lidas" className="absolute top-full right-2 z-50 mt-1 w-[min(24rem,calc(100vw-1rem))] rounded-xl border border-line bg-surface text-foreground shadow-xl sm:right-4">
+          <h2 className="border-b border-line px-3 py-2 text-sm font-semibold">Mensagens não lidas</h2>
+          {erroConversas && <p role="status" className="px-3 py-2 text-xs text-muted">Não foi possível atualizar os avisos.</p>}
+          {!conversas && !erroConversas && <p role="status" className="px-3 py-3 text-sm text-muted">Carregando mensagens…</p>}
+          {conversas?.length === 0 && !erroConversas && <p className="px-3 py-3 text-sm text-muted">Nenhuma mensagem não lida.</p>}
+          {!!conversas?.length && <ul className="max-h-[min(55dvh,25rem)] divide-y divide-line overflow-y-auto overscroll-contain">
+            {conversas.map(item => {
+              const href = linkConversa(item.clienteId);
+              return <li key={item.clienteId}>
+                <Link href={href} prefetch={false} onNavigate={evento => {
+                  evento.preventDefault();
+                  setPainelAberto(false);
+                  window.location.assign(href);
+                }} className="block rounded-md px-3 py-2.5 hover:bg-surface-muted focus-visible:outline-offset-[-2px]">
+                  <span className="block truncate text-sm font-semibold">{item.nomeCliente || 'Contato do WhatsApp'}</span>
+                  <span className="mt-0.5 line-clamp-2 break-words text-xs text-muted">{item.previa || 'Enviou uma mensagem.'}</span>
+                </Link>
+              </li>;
+            })}
+          </ul>}
+        </section>}
+      </div>}
       {ativos && permissao === 'default' && (
         <button type="button" onClick={() => void permitirAvisos()} title="Permitir avisos no Windows"
           aria-label="Permitir avisos no Windows" className="grid size-9 place-items-center rounded-md text-warning-ink hover:bg-surface-muted">
