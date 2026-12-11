@@ -47,6 +47,7 @@ next-env.d.ts
 
 # Generated PDF.js worker
 /public/pdf.worker.min.mjs
+/public/pdf.min.mjs
 
 # Private WhatsApp linked-device credentials and browser cache
 /.whatsapp-session/

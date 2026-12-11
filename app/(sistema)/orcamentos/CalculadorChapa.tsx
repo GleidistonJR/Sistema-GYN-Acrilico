@@ -131,7 +131,8 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
     pdfEmAndamento.current = true;
     setImportandoPdf(true);
     try {
-      const pdfjs = await import('pdfjs-dist');
+      const moduloPdf = '/pdf.min.mjs';
+      const pdfjs: typeof import('pdfjs-dist') = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ moduloPdf);
       pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
       const tarefa = pdfjs.getDocument({ data: await arquivo.arrayBuffer(), isEvalSupported: false });
       let anexos;
