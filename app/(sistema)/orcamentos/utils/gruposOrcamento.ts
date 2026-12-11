@@ -50,6 +50,11 @@ export function itensConsolidados(itens: ItemOrcamento[], grupos: GrupoOrcamento
     return alterarTotalItem({
       ...membros[0], id: grupo.id, grupoId: undefined, modoCalculo: 'custom', quantidade: 1,
       tituloPersonalizado: grupo.nome, descricaoTexto: `- 1x ${grupo.nome}`,
+      composicao: membros.map(item => {
+        const material = item.descricaoMaterial?.replace(/^\s*-?\s*\d+(?:[.,]\d+)?x\s*/, '');
+        const nome = nomeItem(item);
+        return `${item.quantidade}× ${nome}${material && material !== nome ? ` · ${material}` : ''}`;
+      }),
     }, totalItens(membros));
   });
 }

@@ -58,6 +58,7 @@ export interface TaxasItem {
 }
 
 export interface ItemOrcamento {
+  composicao?: string[];
   grupoId?: string;
   descricaoMaterial?: string;
   tituloPersonalizado?: string;
