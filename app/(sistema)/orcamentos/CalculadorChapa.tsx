@@ -12,6 +12,7 @@ import { criarItemPersonalizado } from './utils/itemPersonalizado';
 import ModalOrcamentoPdf from './ModalOrcamentoPdf';
 import ModalGerarVenda from './ModalGerarVenda';
 import { renomearItem } from './utils/nomeItem';
+import { alterarTotalItem, itensConsolidados, totalItens, type GrupoOrcamento } from './utils/gruposOrcamento';
 
 type ClienteOrcamento = { clienteNome: string; clienteDocumento: string; clienteContato: string };
 
@@ -48,6 +49,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
 
   // Os itens já adicionados são preservados como o orçamento montado pelo usuário.
   const [itens, setItens] = useState<ItemOrcamento[]>([]);
+  const [grupos, setGrupos] = useState<GrupoOrcamento[]>([]);
   const [itemEditandoId, setItemEditandoId] = useState<string | null>(null);
   const [personalizadoAberto, setPersonalizadoAberto] = useState(false);
   const [personalizadoEditando, setPersonalizadoEditando] = useState<ItemOrcamento | null>(null);
@@ -56,9 +58,10 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
   const [itensVenda, setItensVenda] = useState<ItemOrcamento[] | null>(null);
   const [versaoVenda, setVersaoVenda] = useState(0);
   const [clienteOrcamento, setClienteOrcamento] = useState(clienteInicial ?? { clienteNome: '', clienteDocumento: '', clienteContato: '' });
+  const consolidados = itensConsolidados(itens, grupos);
 
   function prepararVenda() {
-    setItensVenda(itens);
+    setItensVenda(itensConsolidados(itens, []));
     setVersaoVenda(atual => atual + 1);
     setVendaAberta(true);
   }
@@ -68,7 +71,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
       ?? `personalizado-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const item = criarItemPersonalizado(titulo, valor, id, quantidade);
     setItens(atuais => personalizadoEditando
-      ? atuais.map(atual => atual.id === item.id ? item : atual)
+      ? atuais.map(atual => atual.id === item.id ? { ...item, grupoId: atual.grupoId } : atual)
       : [...atuais, item]);
     setPersonalizadoAberto(false);
     setPersonalizadoEditando(null);
@@ -113,7 +116,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
   const calculoPendente = calculoAtual.chave !== chaveCalculo;
 
   const handleCopiarOrcamento = () => {
-    const textoFinal = `*ORÇAMENTO GOIÂNIA ACRÍLICO*\n-------------------------------------\n${itens.map(i => i.descricaoTexto).join('\n\n')}\n-------------------------------------\n*TOTAL: R$ ${valorTotalOrcamento.toFixed(2)}*\n\n*ENTRADA: R$ ${(valorTotalOrcamento / 2).toFixed(2)}*\n\nTempo médio para ser produzido de *7 dias úteis após aprovação do projeto*.\nPara início da produção é solicitado 50% do valor antecipado e o restante no ato da retirada.\nForma de pagamento: Dinheiro, PIX ou cartão de crédito em 2x, e débito.\nRetirar na loja, não estamos fazendo entrega.`;
+    const textoFinal = `*ORÇAMENTO GOIÂNIA ACRÍLICO*\n-------------------------------------\n${consolidados.map(i => i.descricaoTexto).join('\n\n')}\n-------------------------------------\n*TOTAL: R$ ${valorTotalOrcamento.toFixed(2)}*\n\n*ENTRADA: R$ ${(valorTotalOrcamento / 2).toFixed(2)}*\n\nTempo médio para ser produzido de *7 dias úteis após aprovação do projeto*.\nPara início da produção é solicitado 50% do valor antecipado e o restante no ato da retirada.\nForma de pagamento: Dinheiro, PIX ou cartão de crédito em 2x, e débito.\nRetirar na loja, não estamos fazendo entrega.`;
     navigator.clipboard.writeText(textoFinal).then(() => {
       setCopiado(true);
       setTimeout(() => setCopiado(false), 2000);
@@ -123,7 +126,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
   function CarregarEdicao(id: string) {
     const itemModificando = itens.find(item => item.id === id);
     if (itemModificando?.modoCalculo === 'custom') {
-      setPersonalizadoEditando(itemModificando);
+      setPersonalizadoEditando({ ...itemModificando, valorMaterial: itemModificando.valorBaseUnitario });
       setPersonalizadoAberto(true);
       return;
     }
@@ -186,17 +189,22 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
       },
       valorMaterial: calculoAtual.valorMaterial,
       valorTotalItem: calculoAtual.valorTotalItem,
+      descricaoMaterial: calculoAtual.txtItem.split('\n')[0].replace(/^-\s*/, ''),
       descricaoTexto: calculoAtual.txtItem
     };
 
     setItens(atuais => itemEditandoId
-      ? atuais.map(item => item.id === itemEditandoId ? novoItem : item)
+      ? atuais.map(item => {
+        if (item.id !== itemEditandoId) return item;
+        const recalculado = { ...novoItem, grupoId: item.grupoId };
+        return item.tituloPersonalizado ? renomearItem(recalculado, item.tituloPersonalizado) : recalculado;
+      })
       : [...atuais, novoItem]);
     setItemEditandoId(null);
     setQtdItemInp(1);
   };
 
-  const valorTotalOrcamento = itens.reduce((acc, curr) => acc + curr.valorTotalItem, 0);
+  const valorTotalOrcamento = totalItens(itens);
 
   return (
     <>
@@ -233,7 +241,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
           />
 
           <ResumoOrcamento
-            itens={itens} quantidade={qtdItemInp} setQuantidade={setQtdItemInp}
+            itens={itens} grupos={grupos} quantidade={qtdItemInp} setQuantidade={setQtdItemInp}
             calculoAtual={calculoAtual} handleAdicionarItem={handleAdicionarItem}
             calculoPendente={calculoPendente}
             erroCalculo={Boolean(erroCalculo)}
@@ -247,9 +255,29 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
             copiado={copiado} abrirModal={(id) => CarregarEdicao(id)}
             abrirPersonalizado={() => { setPersonalizadoEditando(null); setPersonalizadoAberto(true); }}
             abrirPdf={() => setPdfAberto(true)}
-            abrirVenda={() => aoGerarVenda ? aoGerarVenda(itens, clienteOrcamento) : itensVenda ? setVendaAberta(true) : prepararVenda()}
+            abrirVenda={() => aoGerarVenda ? aoGerarVenda(itensConsolidados(itens, []), clienteOrcamento) : itensVenda ? setVendaAberta(true) : prepararVenda()}
             renomear={(id, nome) => {
               setItens(atuais => atuais.map(item => item.id === id ? renomearItem(item, nome) : item));
+              setCopiado(false);
+            }}
+            alterarPreco={(id, valor) => {
+              setItens(atuais => atuais.map(item => item.id === id ? alterarTotalItem(item, valor) : item));
+              setCopiado(false);
+            }}
+            agrupar={(ids, nome) => {
+              const id = `grupo-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
+              setGrupos(atuais => [...atuais, { id, nome }]);
+              setItens(atuais => atuais.map(item => ids.includes(item.id) && !item.grupoId ? { ...item, grupoId: id } : item));
+              setCopiado(false);
+              return id;
+            }}
+            renomearGrupo={(id, nome) => {
+              setGrupos(atuais => atuais.map(grupo => grupo.id === id ? { ...grupo, nome } : grupo));
+              setCopiado(false);
+            }}
+            desagrupar={id => {
+              setGrupos(atuais => atuais.filter(grupo => grupo.id !== id));
+              setItens(atuais => atuais.map(item => item.grupoId === id ? { ...item, grupoId: undefined } : item));
               setCopiado(false);
             }}
           />
@@ -260,7 +288,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
         onClose={() => { setPersonalizadoAberto(false); setPersonalizadoEditando(null); }}
         onSalvar={salvarPersonalizado}
       />}
-      <ModalOrcamentoPdf clienteInicial={clienteInicial ? clienteOrcamento : undefined} isOpen={pdfAberto} itens={itens} onClose={() => setPdfAberto(false)}
+      <ModalOrcamentoPdf clienteInicial={clienteInicial ? clienteOrcamento : undefined} isOpen={pdfAberto} itens={consolidados} onClose={() => setPdfAberto(false)}
         aoEditarCliente={(campo, valor) => setClienteOrcamento(atual => ({ ...atual, [campo]: valor }))} />
       {itensVenda && <ModalGerarVenda key={versaoVenda} itens={itensVenda} aberto={vendaAberta} cliente={clienteOrcamento}
         fechar={preservar => {

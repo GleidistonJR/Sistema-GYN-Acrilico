@@ -58,6 +58,8 @@ export interface TaxasItem {
 }
 
 export interface ItemOrcamento {
+  grupoId?: string;
+  descricaoMaterial?: string;
   tituloPersonalizado?: string;
   id: string;
   modoCalculo: string;

@@ -1,13 +1,20 @@
 "use client";
 
-import { Pencil, Trash2, Plus, Copy, Check, Trash, FileDown, ShoppingCart } from 'lucide-react';
+import { ChevronDown, Layers, Pencil, Trash2, Plus, Copy, Check, Trash, FileDown, ShoppingCart, Ungroup } from 'lucide-react';
 import { ItemOrcamento } from './utils/constants';
 import { formatarMoeda } from './utils/formatarMoeda';
 import { useState } from 'react';
 import { nomeItem } from './utils/nomeItem';
+import { NumericFormat } from 'react-number-format';
+import { linhasOrcamento, totalItens, type GrupoOrcamento } from './utils/gruposOrcamento';
 
 interface ResumoOrcamentoProps {
   itens: ItemOrcamento[];
+  grupos: GrupoOrcamento[];
+  agrupar: (ids: string[], nome: string) => string;
+  renomearGrupo: (id: string, nome: string) => void;
+  desagrupar: (id: string) => void;
+  alterarPreco: (id: string, preco: number) => void;
   quantidade: number;
   setQuantidade: (qtd: number) => void;
   calculoAtual: {
@@ -33,14 +40,86 @@ interface ResumoOrcamentoProps {
   renomear: (id: string, nome: string) => void;
 }
 
+function TextoEditavel({ valor, rotulo, aoSalvar }: { valor: string; rotulo: string; aoSalvar: (valor: string) => void }) {
+  const [rascunho, setRascunho] = useState<string | null>(null);
+  if (rascunho !== null) return <input autoFocus aria-label={rotulo} maxLength={1000} value={rascunho}
+    className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-sm"
+    onFocus={evento => evento.currentTarget.select()} onChange={evento => setRascunho(evento.target.value)}
+    onBlur={() => {
+      const novo = rascunho.trim();
+      if (novo && novo !== valor) aoSalvar(novo);
+      setRascunho(null);
+    }} onKeyDown={evento => {
+      if (evento.key === 'Enter') evento.currentTarget.blur();
+      if (evento.key === 'Escape') { evento.stopPropagation(); setRascunho(null); }
+    }} />;
+  return <button type="button" title="Dê dois cliques para renomear" aria-label={`${rotulo}: ${valor}`}
+    className="block touch-manipulation break-words text-left text-sm font-semibold hover:text-primary-ink [overflow-wrap:anywhere]"
+    onDoubleClick={() => setRascunho(valor)} onClick={evento => { if (evento.detail === 0) setRascunho(valor); }}>{valor}</button>;
+}
+
+function PrecoEditavel({ valor, aoSalvar }: { valor: number; aoSalvar: (valor: number) => void }) {
+  const [editando, setEditando] = useState(false);
+  const [rascunho, setRascunho] = useState<number>();
+  const abrir = () => { setRascunho(valor); setEditando(true); };
+  if (editando) return <NumericFormat autoFocus aria-label="Preço total da peça" value={rascunho}
+    thousandSeparator="." decimalSeparator="," decimalScale={2} fixedDecimalScale allowNegative={false}
+    prefix="R$ " inputMode="decimal" className="w-28 rounded border border-line-strong bg-surface px-2 py-1 text-right text-sm"
+    onFocus={evento => evento.currentTarget.select()} onValueChange={dados => setRascunho(dados.floatValue)}
+    onBlur={() => {
+      if (rascunho !== undefined && rascunho !== valor && Number.isSafeInteger(Math.round(rascunho * 100))) aoSalvar(rascunho);
+      setEditando(false);
+    }} onKeyDown={evento => {
+      if (evento.key === 'Enter') evento.currentTarget.blur();
+      if (evento.key === 'Escape') { evento.stopPropagation(); setEditando(false); }
+    }} />;
+  return <button type="button" title="Dê dois cliques para editar o preço total" aria-label={`Preço total: R$ ${formatarMoeda(valor)}`}
+    className="touch-manipulation text-right font-bold text-success-ink hover:underline"
+    onDoubleClick={abrir} onClick={evento => { if (evento.detail === 0) abrir(); }}>R$ {formatarMoeda(valor)}</button>;
+}
+
 export default function ResumoOrcamento({
-  itens, quantidade, setQuantidade, calculoAtual,
+  itens, grupos, agrupar, renomearGrupo, desagrupar, alterarPreco, quantidade, setQuantidade, calculoAtual,
   handleAdicionarItem, handleRemoverItem, calculoPendente, erroCalculo,
   valorTotalOrcamento, handleCopiarOrcamento, copiado, abrirModal,
   itemEditandoId, cancelarEdicao, abrirPersonalizado, abrirPdf, abrirVenda, renomear
 }: ResumoOrcamentoProps) {
-  const [renomeando, setRenomeando] = useState<string | null>(null);
-  const [nome, setNome] = useState('');
+  const [marcados, setMarcados] = useState<string[]>([]);
+  const [nomeGrupo, setNomeGrupo] = useState('');
+  const [expandidos, setExpandidos] = useState<string[]>([]);
+  const selecionados = itens.filter(item => !item.grupoId && marcados.includes(item.id));
+
+  function abrirGrupo(id: string) {
+    setExpandidos(atuais => atuais.includes(id) ? atuais.filter(aberto => aberto !== id) : [...atuais, id]);
+  }
+
+  function renderizarItem(item: ItemOrcamento, avulso: boolean) {
+    const detalhe = item.descricaoMaterial ?? item.descricaoTexto.split('\n')[0].replace(/^-\s*/, '');
+    return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        {avulso && <input type="checkbox" aria-label={`Selecionar ${nomeItem(item)} para agrupar`}
+          className="mt-1 shrink-0 accent-primary" checked={marcados.includes(item.id)} onChange={event => {
+            const marcado = event.target.checked;
+            setMarcados(atuais => marcado ? [...atuais, item.id] : atuais.filter(id => id !== item.id));
+          }} />}
+        <div className="min-w-0">
+          <TextoEditavel valor={nomeItem(item)} rotulo="Nome da peça" aoSalvar={nome => renomear(item.id, nome)} />
+          {item.descricaoMaterial && item.tituloPersonalizado
+            ? <p className="break-words text-xs text-muted">{detalhe}</p>
+            : !item.tituloPersonalizado && item.quantidade > 1 && <p className="text-xs text-muted">{item.quantidade} unidades</p>}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <PrecoEditavel valor={item.valorTotalItem} aoSalvar={valor => alterarPreco(item.id, valor)} />
+        <button type="button" onClick={() => abrirModal(item.id)} aria-label="Editar e recalcular item" title="Editar e recalcular item"
+          className="mobile-touch-target rounded-full bg-warning-soft p-2.5 text-warning-ink"><Pencil size={16} /></button>
+        <button type="button" onClick={() => {
+          setMarcados(atuais => atuais.filter(id => id !== item.id));
+          handleRemoverItem(item.id);
+        }} aria-label="Remover item" className="mobile-touch-target rounded-full bg-danger-soft p-2.5 text-danger-ink"><Trash2 size={16} /></button>
+      </div>
+    </div>;
+  }
   return (
     <div className="min-w-0 lg:col-span-3 space-y-5">
       {/* Quantidade e Botão Adicionar */}
@@ -107,60 +186,48 @@ export default function ResumoOrcamento({
               <p className="text-sm">Configure o corte ou caixa ao lado e adicione à lista.</p>
             </div>
           ) : (
-            <div className="divide-y divide-line max-h-100 overflow-y-auto pr-2">
-              {itens.map((item) => (
-                <div key={item.id} className="py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 group">
-                  <div className="min-w-0 space-y-0.5 break-words">
-                    {renomeando === item.id ? (
-                      <form className="space-y-2" onSubmit={event => {
-                        event.preventDefault();
-                        if (!nome.trim()) return;
-                        renomear(item.id, nome);
-                        setRenomeando(null);
-                      }}>
-                        <label className="block text-sm text-secondary">Nome do item
-                          <input autoFocus required maxLength={1000} value={nome} onChange={event => setNome(event.target.value)} onKeyDown={event => {
-                            if (event.key === 'Escape') setRenomeando(null);
-                          }} className="mt-1 w-full min-w-0 rounded-lg border border-line-strong p-2 outline-none focus:border-amber-400" />
-                        </label>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="submit" disabled={!nome.trim()} className="min-h-11 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Salvar nome</button>
-                          <button type="button" onClick={() => setRenomeando(null)} className="min-h-11 rounded-lg bg-surface-muted px-3 py-2 text-sm text-secondary">Cancelar</button>
-                        </div>
-                      </form>
-                    ) : <>
-                      <p className="font-medium text-foreground">{item.descricaoTexto.split('\n')[0]}</p>
-                      <button type="button" onClick={() => { setNome(nomeItem(item)); setRenomeando(item.id); }} className="min-h-11 text-sm font-medium text-muted underline underline-offset-2 hover:text-foreground">Renomear item</button>
-                    </>}
-                  </div>
-                  <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-3">
-                    <div className="text-right">
-                      <span className="font-bold text-lg text-success-ink">R$ {formatarMoeda(item.valorTotalItem)}</span>
-                      {item.quantidade > 1 && (
-                        <p className="text-[11px] text-subtle font-normal">
-                          {item.quantidade}x R$ {formatarMoeda(item.valorMaterial)}
-                        </p>
-                      )}
+            <div className="space-y-2">
+              <form className="flex flex-wrap items-end gap-2 border-b border-line pb-3" onSubmit={evento => {
+                evento.preventDefault();
+                if (selecionados.length < 2 || !nomeGrupo.trim()) return;
+                const id = agrupar(selecionados.map(item => item.id), nomeGrupo.trim());
+                setExpandidos(atuais => [...atuais, id]);
+                setMarcados([]);
+                setNomeGrupo('');
+              }}>
+                {selecionados.length >= 2 ? <>
+                  <label className="grid min-w-36 flex-1 gap-1 text-xs">Nome do grupo
+                    <input autoFocus required maxLength={1000} value={nomeGrupo} onChange={evento => setNomeGrupo(evento.target.value)}
+                      className="rounded-lg border border-line-strong bg-surface-muted px-2 py-1.5 text-sm" />
+                  </label>
+                  <button type="submit" disabled={!nomeGrupo.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                    <Layers size={15} />Agrupar {selecionados.length} itens
+                  </button>
+                </> : <p className="text-xs text-muted">Marque duas ou mais peças para criar um grupo. Dê dois cliques no nome ou preço para editar.</p>}
+              </form>
+              <div className="max-h-100 divide-y divide-line overflow-y-auto pr-1">
+                {linhasOrcamento(itens, grupos).map(linha => {
+                  if ('item' in linha) return renderizarItem(linha.item, true);
+                  const { grupo, itens: membros } = linha;
+                  const aberto = expandidos.includes(grupo.id);
+                  return <div key={grupo.id} className="py-2">
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-muted px-2 py-1.5">
+                      <button type="button" aria-expanded={aberto} aria-controls={grupo.id} aria-label={`${aberto ? 'Recolher' : 'Expandir'} ${grupo.nome}`}
+                        className="rounded p-1.5 hover:bg-surface" onClick={() => abrirGrupo(grupo.id)}><ChevronDown size={18} className={aberto ? 'rotate-180' : ''} /></button>
+                      <div className="min-w-0 flex-1">
+                        <TextoEditavel valor={grupo.nome} rotulo="Nome do grupo" aoSalvar={nome => renomearGrupo(grupo.id, nome)} />
+                        <p className="text-xs text-muted">{membros.length} item(ns)</p>
+                      </div>
+                      <span className="font-bold text-success-ink">R$ {formatarMoeda(totalItens(membros))}</span>
+                      <button type="button" aria-label="Desagrupar itens" title="Desagrupar itens" className="rounded p-1.5 text-muted hover:bg-surface"
+                        onClick={() => desagrupar(grupo.id)}><Ungroup size={17} /></button>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => abrirModal(item.id)}
-                        aria-label="Editar item"
-                        className="mobile-touch-target bg-warning-soft text-warning-ink p-2.5 rounded-full hover:bg-warning-soft transition-colors"
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        onClick={() => handleRemoverItem(item.id)}
-                        aria-label="Remover item"
-                        className="mobile-touch-target bg-danger-soft text-danger-ink p-2.5 rounded-full hover:bg-danger-soft transition-colors"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                    <div id={grupo.id} hidden={!aberto} className="ml-2 divide-y divide-line border-l border-line pl-2">
+                      {membros.map(item => renderizarItem(item, false))}
                     </div>
-                  </div>
-                </div>
-              ))}
+                  </div>;
+                })}
+              </div>
             </div>
           )}
         </div>
