@@ -14,6 +14,7 @@ const previaAnexo: Partial<Record<string, string>> = {
   ptt: 'Enviou uma mensagem de voz.',
   document: 'Enviou um documento.',
   sticker: 'Enviou uma figurinha.',
+  call_log: 'Ligação perdida.',
 };
 
 export async function GET() {

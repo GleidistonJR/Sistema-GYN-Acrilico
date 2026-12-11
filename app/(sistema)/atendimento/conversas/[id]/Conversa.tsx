@@ -9,6 +9,7 @@ import EtiquetasCliente from '../../EtiquetasCliente';
 import Formulario from '../../Formulario';
 import { exibirTelefone } from '@/lib/atendimento/regras';
 import { contatosCompartilhados } from '@/lib/atendimento/contatosCompartilhados';
+import { Phone, PhoneMissed } from 'lucide-react';
 import ContatoCompartilhado from './ContatoCompartilhado';
 import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import GravarAudio from './GravarAudio';
@@ -27,7 +28,9 @@ type Mensagem = { id: string; texto: string; tipo: string; direcao: string; stat
 };
 const status: Record<string, string> = { PENDENTE: 'Na fila', ENVIANDO: 'Enviando…', ENVIADA: 'Enviada', ENTREGUE: 'Entregue ✓✓', LIDA: 'Lida ✓✓', FALHOU: 'Falha', INCERTO: 'Sem confirmação', RECEBIDA: 'Recebida' };
 const tipos: Record<string, string> = { image: 'Imagem', audio: 'Áudio', ptt: 'Áudio', document: 'Documento', video: 'Vídeo', sticker: 'Figurinha', chat: 'Mensagem', indisponivel: 'Mensagem original indisponível' };
-const resumo = (m: { texto: string; tipo: string }) => {
+const tituloLigacao = (direcao?: string | null) => direcao === 'ENTRADA' ? 'Ligação perdida' : 'Ligação';
+const resumo = (m: { texto: string; tipo: string; direcao?: string | null }) => {
+  if (m.tipo === 'call_log') return tituloLigacao(m.direcao);
   const contatos = contatosCompartilhados(m.texto);
   if (contatos) return contatos[0] ? `Contato: ${contatos[0].nome}` : 'Contato compartilhado';
   return m.texto || tipos[m.tipo] || 'Mensagem';
@@ -587,6 +590,8 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
       {!carregando && !mensagens.length && <div className="mx-auto mt-10 max-w-md rounded-2xl border border-line bg-surface p-6 text-center"><h2 className="font-semibold">Comece a conversa</h2><p className="mt-2 text-sm text-muted">Envie uma mensagem abaixo ou use “Sincronizar histórico” para buscar mensagens recentes do WhatsApp.</p></div>}
       <div className="space-y-3">{mensagens.map(m => {
         const contatos = contatosCompartilhados(m.texto);
+        const ligacao = m.tipo === 'call_log' && m.status !== 'APAGADA';
+        const IconeLigacao = m.direcao === 'ENTRADA' ? PhoneMissed : Phone;
         const legendaRepetida = m.midia && m.texto.replace(/^\*[^*\r\n]{1,40}:\*\s*/, '').trim() === m.midia.nome.trim();
         const podeApagar = podeEnviar && m.direcao === 'SAIDA' && !!m.externaId
           && ['ENVIADA', 'ENTREGUE', 'LIDA'].includes(m.status)
@@ -629,11 +634,16 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           </button>}
           {m.midia && baixar && <AnexoMensagem id={m.id} midia={m.midia} baixar={baixar} baixando={baixando} />}
           {feedbackDownload}
-          {contatos ? <div className="space-y-2">
+          {ligacao ? <div className="flex items-center gap-3 rounded-xl bg-surface-muted px-3 py-2">
+            <span className={`grid size-9 shrink-0 place-items-center rounded-full ${m.direcao === 'ENTRADA' ? 'bg-danger-soft text-danger-ink' : 'bg-surface text-secondary'}`}>
+              <IconeLigacao size={18} aria-hidden="true" />
+            </span>
+            <p className="text-sm font-semibold">{tituloLigacao(m.direcao)}</p>
+          </div> : contatos ? <div className="space-y-2">
             {contatos.map((contato, indice) => <ContatoCompartilhado key={indice} {...contato} abrir={onAbrirContato} />)}
             {contatos.length === 0 && <p className="text-sm text-muted">Contato compartilhado indisponível.</p>}
           </div> : m.texto && !legendaRepetida && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{m.direcao === 'SAIDA' ? <TextoMensagem texto={m.texto} /> : m.texto}</p>}
-          {!m.texto && !m.midia && <p className="text-sm italic text-muted">{m.status === 'APAGADA' ? 'Mensagem apagada' : `Mensagem do tipo ${m.tipo}`}</p>}
+          {!ligacao && !m.texto && !m.midia && <p className="text-sm italic text-muted">{m.status === 'APAGADA' ? 'Mensagem apagada' : `Mensagem do tipo ${m.tipo}`}</p>}
           {apagando === m.id && <p role="status" className="text-xs text-muted">Apagando no WhatsApp…</p>}
           {m.erro && <p className="mt-2 max-w-sm text-xs text-warning-ink">{m.erro}</p>}
           <div className="mt-2 flex flex-wrap justify-end gap-2 text-[11px] text-muted"><time>{new Date(m.enviadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</time>
