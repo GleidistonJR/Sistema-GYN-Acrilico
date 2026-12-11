@@ -478,6 +478,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
         operadores={responsaveis} onAtribuir={alterarResponsabilidade} onRenomear={nome => atualizarNome(selecionado.id, nome)}
         onVoltar={() => { setMenuSistema(false); escolher(null); }} onDetalhes={() => abrirDetalhes(selecionado.id)} onLida={marcarLida}
         onOrcamento={abrirOrcamento} onVenda={() => abrirVenda()}
+        onAbrirContato={id => { if (id !== selecionado.id) abrirClienteCriado({ sucesso: true, mensagem: '', clienteCriadoId: id }); }}
         onClientes={painelComercial ? () => setListaExpandida(atual => !atual) : undefined}
         clientesExpandidos={listaExpandida} menuSistemaVisivel={menuSistema} alternarMenuSistema={() => setMenuSistema(atual => !atual)} /> : <div className="flex h-full flex-col items-center justify-center border-b-4 border-chat-action bg-surface-soft p-8 text-center"><div className="mb-6 rounded-full bg-surface-muted p-7"><MessageCircle size={56} strokeWidth={1.2} className="text-chat-action" /></div><h2 className="text-2xl font-light text-foreground">Suas conversas, em um só lugar</h2><p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">Selecione um cliente à esquerda para conversar.<br />A bolinha verde indica mensagens ainda não visualizadas.</p></div>}
     </main>

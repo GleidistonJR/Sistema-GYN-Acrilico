@@ -8,6 +8,8 @@ import AvatarContato from '../../AvatarContato';
 import EtiquetasCliente from '../../EtiquetasCliente';
 import Formulario from '../../Formulario';
 import { exibirTelefone } from '@/lib/atendimento/regras';
+import { contatosCompartilhados } from '@/lib/atendimento/contatosCompartilhados';
+import ContatoCompartilhado from './ContatoCompartilhado';
 import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import GravarAudio from './GravarAudio';
 import AnexoMensagem from './AnexoMensagem';
@@ -25,14 +27,18 @@ type Mensagem = { id: string; texto: string; tipo: string; direcao: string; stat
 };
 const status: Record<string, string> = { PENDENTE: 'Na fila', ENVIANDO: 'Enviando…', ENVIADA: 'Enviada', ENTREGUE: 'Entregue ✓✓', LIDA: 'Lida ✓✓', FALHOU: 'Falha', INCERTO: 'Sem confirmação', RECEBIDA: 'Recebida' };
 const tipos: Record<string, string> = { image: 'Imagem', audio: 'Áudio', ptt: 'Áudio', document: 'Documento', video: 'Vídeo', sticker: 'Figurinha', chat: 'Mensagem', indisponivel: 'Mensagem original indisponível' };
-const resumo = (m: { texto: string; tipo: string }) => m.texto || tipos[m.tipo] || 'Mensagem';
+const resumo = (m: { texto: string; tipo: string }) => {
+  const contatos = contatosCompartilhados(m.texto);
+  if (contatos) return contatos[0] ? `Contato: ${contatos[0].nome}` : 'Contato compartilhado';
+  return m.texto || tipos[m.tipo] || 'Mensagem';
+};
 
 function TextoMensagem({ texto }: { texto: string }) {
   const assinatura = texto.match(/^\*([^*\r\n]{1,40}:)\*(?:\n|$)/);
   return assinatura ? <><strong>{assinatura[1]}</strong>{texto.length > assinatura[0].length && <><br />{texto.slice(assinatura[0].length)}</>}</> : <>{texto}</>;
 }
 
-export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVoltar, onDetalhes, onLida, onAtribuir, onRenomear, onOrcamento, onVenda, onClientes, clientesExpandidos, menuSistemaVisivel, alternarMenuSistema }: {
+export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVoltar, onDetalhes, onLida, onAtribuir, onRenomear, onOrcamento, onVenda, onClientes, clientesExpandidos, menuSistemaVisivel, alternarMenuSistema, onAbrirContato }: {
   cliente: { id: string; nome: string; telefone: string | null; responsavelId: string | null };
   fotoUrl?: string | null;
   usuario: { id: string; role: string };
@@ -42,6 +48,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
   onVoltar: () => void; onDetalhes: () => void; onLida: (id: string) => void;
   onOrcamento: () => void;
   onVenda: () => void;
+  onAbrirContato: (id: string) => void;
   onClientes?: () => void;
   clientesExpandidos: boolean;
   menuSistemaVisivel: boolean;
@@ -579,6 +586,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
       {carregando && <p className="p-8 text-center text-sm text-muted">Carregando conversa…</p>}
       {!carregando && !mensagens.length && <div className="mx-auto mt-10 max-w-md rounded-2xl border border-line bg-surface p-6 text-center"><h2 className="font-semibold">Comece a conversa</h2><p className="mt-2 text-sm text-muted">Envie uma mensagem abaixo ou use “Sincronizar histórico” para buscar mensagens recentes do WhatsApp.</p></div>}
       <div className="space-y-3">{mensagens.map(m => {
+        const contatos = contatosCompartilhados(m.texto);
         const legendaRepetida = m.midia && m.texto.replace(/^\*[^*\r\n]{1,40}:\*\s*/, '').trim() === m.midia.nome.trim();
         const podeApagar = podeEnviar && m.direcao === 'SAIDA' && !!m.externaId
           && ['ENVIADA', 'ENTREGUE', 'LIDA'].includes(m.status)
@@ -621,7 +629,10 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           </button>}
           {m.midia && baixar && <AnexoMensagem id={m.id} midia={m.midia} baixar={baixar} baixando={baixando} />}
           {feedbackDownload}
-          {m.texto && !legendaRepetida && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{m.direcao === 'SAIDA' ? <TextoMensagem texto={m.texto} /> : m.texto}</p>}
+          {contatos ? <div className="space-y-2">
+            {contatos.map((contato, indice) => <ContatoCompartilhado key={indice} {...contato} abrir={onAbrirContato} />)}
+            {contatos.length === 0 && <p className="text-sm text-muted">Contato compartilhado indisponível.</p>}
+          </div> : m.texto && !legendaRepetida && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{m.direcao === 'SAIDA' ? <TextoMensagem texto={m.texto} /> : m.texto}</p>}
           {!m.texto && !m.midia && <p className="text-sm italic text-muted">{m.status === 'APAGADA' ? 'Mensagem apagada' : `Mensagem do tipo ${m.tipo}`}</p>}
           {apagando === m.id && <p role="status" className="text-xs text-muted">Apagando no WhatsApp…</p>}
           {m.erro && <p className="mt-2 max-w-sm text-xs text-warning-ink">{m.erro}</p>}
