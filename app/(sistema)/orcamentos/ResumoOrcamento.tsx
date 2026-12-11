@@ -35,7 +35,10 @@ interface ResumoOrcamentoProps {
   itemEditandoId: string | null;
   cancelarEdicao: () => void;
   abrirPersonalizado: () => void;
-  abrirPdf: () => void;
+  editarInformacoesPdf: () => void;
+  salvarPdf: () => void;
+  gerandoPdf: boolean;
+  erroPdf: string;
   abrirVenda: () => void;
   renomear: (id: string, nome: string) => void;
 }
@@ -82,7 +85,7 @@ export default function ResumoOrcamento({
   itens, grupos, agrupar, renomearGrupo, desagrupar, alterarPreco, quantidade, setQuantidade, calculoAtual,
   handleAdicionarItem, handleRemoverItem, calculoPendente, erroCalculo,
   valorTotalOrcamento, handleCopiarOrcamento, copiado, abrirModal,
-  itemEditandoId, cancelarEdicao, abrirPersonalizado, abrirPdf, abrirVenda, renomear
+  itemEditandoId, cancelarEdicao, abrirPersonalizado, editarInformacoesPdf, salvarPdf, gerandoPdf, erroPdf, abrirVenda, renomear
 }: ResumoOrcamentoProps) {
   const [marcados, setMarcados] = useState<string[]>([]);
   const [nomeGrupo, setNomeGrupo] = useState('');
@@ -252,9 +255,15 @@ export default function ResumoOrcamento({
             {copiado ? <Check size={20} /> : <Copy size={18} />}
             {copiado ? 'Copiado com sucesso' : 'Copiar orçamento consolidado'}
           </button>
-          <button type="button" onClick={abrirPdf} disabled={itens.length === 0} className="flex w-full min-h-12 items-center justify-center gap-2 rounded-xl border border-primary-ink px-4 py-3 font-bold text-primary-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:border-line disabled:text-subtle">
-            <FileDown size={18} />Salvar orçamento em PDF
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={editarInformacoesPdf} disabled={gerandoPdf} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line-strong px-2 py-3 text-sm font-semibold text-secondary hover:bg-surface-soft disabled:opacity-50">
+              <Pencil size={17} className="shrink-0" />Editar informações
+            </button>
+            <button type="button" onClick={salvarPdf} disabled={itens.length === 0 || gerandoPdf} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-primary-ink px-2 py-3 text-sm font-bold text-primary-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:border-line disabled:text-subtle">
+              <FileDown size={18} className="shrink-0" />{gerandoPdf ? 'Gerando PDF…' : 'Salvar orçamento em PDF'}
+            </button>
+          </div>
+          {erroPdf && <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">{erroPdf}</p>}
           <button type="button" onClick={abrirVenda} className="flex w-full min-h-12 items-center justify-center gap-2 rounded-xl bg-success-soft px-4 py-3 font-bold text-success-ink hover:bg-surface-hover">
             <ShoppingCart size={18} />{itens.length ? 'Gerar venda' : 'Consultar envios de venda'}
           </button>

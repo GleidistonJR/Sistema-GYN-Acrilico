@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
+import { formularioInicial, itensParaPdf, validarOrcamentoFormal, type FormularioOrcamento } from '@/lib/orcamentoFormal';
 import { useDadosAtualizados } from '@/lib/useDadosAtualizados';
 import { ItemOrcamento } from './utils/constants';
 import MenuLateral from './MenuLateral';
@@ -10,6 +11,7 @@ import { calcularOrcamentoItem, ResultadoCalculo } from './utils/calculos';
 import ModalItemPersonalizado from './ModalItemPersonalizado';
 import { criarItemPersonalizado } from './utils/itemPersonalizado';
 import ModalOrcamentoPdf from './ModalOrcamentoPdf';
+import { buscarVendedorPdf } from './actions';
 import ModalGerarVenda from './ModalGerarVenda';
 import { renomearItem } from './utils/nomeItem';
 import { alterarTotalItem, itensConsolidados, totalItens, type GrupoOrcamento } from './utils/gruposOrcamento';
@@ -54,11 +56,65 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
   const [personalizadoAberto, setPersonalizadoAberto] = useState(false);
   const [personalizadoEditando, setPersonalizadoEditando] = useState<ItemOrcamento | null>(null);
   const [pdfAberto, setPdfAberto] = useState(false);
+  const pdfEmAndamento = useRef(false);
+  const [gerandoPdf, setGerandoPdf] = useState(false);
+  const [erroPdf, setErroPdf] = useState('');
+  const [imagemPdf, setImagemPdf] = useState<{ arquivo: Blob; url: string } | null>(null);
+  const [formularioPdf, setFormularioPdf] = useState<FormularioOrcamento>(() => ({
+    ...formularioInicial(), ...clienteInicial,
+    clienteNome: clienteInicial?.clienteNome.trim() || 'Consumidor Final',
+  }));
   const [vendaAberta, setVendaAberta] = useState(false);
   const [itensVenda, setItensVenda] = useState<ItemOrcamento[] | null>(null);
   const [versaoVenda, setVersaoVenda] = useState(0);
   const [clienteOrcamento, setClienteOrcamento] = useState(clienteInicial ?? { clienteNome: '', clienteDocumento: '', clienteContato: '' });
   const consolidados = itensConsolidados(itens, grupos);
+
+  function editarInformacoesPdf() {
+    setPdfAberto(true);
+    if (!formularioPdf.vendedor) void buscarVendedorPdf().then(vendedor => {
+      setFormularioPdf(atual => atual.vendedor ? atual : { ...atual, vendedor });
+    }).catch(() => { /* O campo permanece disponível para preenchimento manual. */ });
+  }
+
+  async function salvarPdf() {
+    if (pdfEmAndamento.current || !consolidados.length) return;
+    pdfEmAndamento.current = true;
+    setGerandoPdf(true);
+    setErroPdf('');
+    try {
+      const vendedor = formularioPdf.vendedor.trim() || await buscarVendedorPdf();
+      const dados = validarOrcamentoFormal({ ...formularioPdf, vendedor, itens: itensParaPdf(consolidados) });
+      const json = JSON.stringify(dados);
+      const form = new FormData();
+      if (imagemPdf) {
+        form.append('orcamento', json);
+        form.append('imagem', imagemPdf.arquivo, 'imagem-exemplo');
+      }
+      const resposta = await fetch('/api/orcamentos/pdf', {
+        method: 'POST',
+        ...(imagemPdf ? { body: form } : { headers: { 'Content-Type': 'application/json' }, body: json }),
+      });
+      if (!resposta.ok) {
+        const falha = await resposta.json().catch(() => null);
+        throw new Error(falha?.erro || 'Não foi possível gerar o orçamento.');
+      }
+      const url = URL.createObjectURL(await resposta.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `orcamento-${dados.referencia.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]/g, '-')}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setFormularioPdf(atual => atual.vendedor ? atual : { ...atual, vendedor });
+    } catch (falha) {
+      setErroPdf(falha instanceof Error ? falha.message : 'Não foi possível gerar o orçamento.');
+    } finally {
+      pdfEmAndamento.current = false;
+      setGerandoPdf(false);
+    }
+  }
 
   function prepararVenda() {
     setItensVenda(itensConsolidados(itens, []));
@@ -254,7 +310,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
             valorTotalOrcamento={valorTotalOrcamento} handleCopiarOrcamento={handleCopiarOrcamento}
             copiado={copiado} abrirModal={(id) => CarregarEdicao(id)}
             abrirPersonalizado={() => { setPersonalizadoEditando(null); setPersonalizadoAberto(true); }}
-            abrirPdf={() => setPdfAberto(true)}
+            editarInformacoesPdf={editarInformacoesPdf} salvarPdf={salvarPdf} gerandoPdf={gerandoPdf} erroPdf={erroPdf}
             abrirVenda={() => aoGerarVenda ? aoGerarVenda(itensConsolidados(itens, []), clienteOrcamento) : itensVenda ? setVendaAberta(true) : prepararVenda()}
             renomear={(id, nome) => {
               setItens(atuais => atuais.map(item => item.id === id ? renomearItem(item, nome) : item));
@@ -288,8 +344,14 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
         onClose={() => { setPersonalizadoAberto(false); setPersonalizadoEditando(null); }}
         onSalvar={salvarPersonalizado}
       />}
-      <ModalOrcamentoPdf clienteInicial={clienteInicial ? clienteOrcamento : undefined} isOpen={pdfAberto} itens={consolidados} onClose={() => setPdfAberto(false)}
-        aoEditarCliente={(campo, valor) => setClienteOrcamento(atual => ({ ...atual, [campo]: valor }))} />
+      <ModalOrcamentoPdf isOpen={pdfAberto} itens={consolidados} formulario={formularioPdf} imagem={imagemPdf} setImagem={setImagemPdf}
+        onClose={() => setPdfAberto(false)} aoEditar={(campo, valor) => {
+          setErroPdf('');
+          setFormularioPdf(atual => ({ ...atual, [campo]: valor }));
+          if (typeof valor === 'string' && (campo === 'clienteNome' || campo === 'clienteDocumento' || campo === 'clienteContato')) {
+            setClienteOrcamento(atual => ({ ...atual, [campo]: valor }));
+          }
+        }} />
       {itensVenda && <ModalGerarVenda key={versaoVenda} itens={itensVenda} aberto={vendaAberta} cliente={clienteOrcamento}
         fechar={preservar => {
           setVendaAberta(false);

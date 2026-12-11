@@ -2,28 +2,25 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { NumericFormat } from 'react-number-format';
-import { FileDown, ImagePlus, X } from 'lucide-react';
+import { ImagePlus, X } from 'lucide-react';
 import type { ItemOrcamento } from './utils/constants';
-import { buscarVendedorPdf } from './actions';
-import { formularioInicial, itensParaPdf, LIMITE_IMAGEM_ORCAMENTO, TIPOS_IMAGEM_ORCAMENTO, totaisOrcamento, validarOrcamentoFormal, type FormularioOrcamento } from '@/lib/orcamentoFormal';
+import { itensParaPdf, LIMITE_IMAGEM_ORCAMENTO, TIPOS_IMAGEM_ORCAMENTO, totaisOrcamento, type FormularioOrcamento } from '@/lib/orcamentoFormal';
 
 interface Props {
   isOpen: boolean;
   itens: ItemOrcamento[];
   onClose: () => void;
-  clienteInicial?: Pick<FormularioOrcamento, 'clienteNome' | 'clienteDocumento' | 'clienteContato'>;
-  aoEditarCliente: (campo: 'clienteNome' | 'clienteDocumento' | 'clienteContato', valor: string) => void;
+  formulario: FormularioOrcamento;
+  imagem: { arquivo: Blob; url: string } | null;
+  setImagem: (imagem: Props['imagem']) => void;
+  aoEditar: <K extends keyof FormularioOrcamento>(campo: K, valor: FormularioOrcamento[K]) => void;
 }
 
 const moeda = (valor: number) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const classeInput = 'mt-1 w-full min-w-0 rounded-lg border border-line-strong bg-surface-soft p-2.5 outline-none focus:border-amber-400';
 
-export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarCliente, clienteInicial }: Props) {
-  const [formulario, setFormulario] = useState<FormularioOrcamento>(() => ({ ...formularioInicial(), ...clienteInicial }));
-  const [gerando, setGerando] = useState(false);
+export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditar: alterar, formulario, imagem, setImagem }: Props) {
   const [erro, setErro] = useState('');
-  const [mensagem, setMensagem] = useState('');
-  const [imagem, setImagem] = useState<{ arquivo: Blob; url: string } | null>(null);
   const seletorImagem = useRef<HTMLInputElement>(null);
   const menuImagem = useRef<HTMLDetailsElement>(null);
   const itensPdf = itensParaPdf(itens);
@@ -33,60 +30,13 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
 
   useEffect(() => {
     if (!isOpen) return;
-    let ativo = true;
-    buscarVendedorPdf().then(nome => {
-      if (ativo) setFormulario(atual => atual.vendedor ? atual : { ...atual, vendedor: nome });
-    }).catch(() => { /* The seller can be filled manually; the PDF endpoint also checks the session. */ });
-    return () => { ativo = false; };
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const fechar = (event: KeyboardEvent) => { if (event.key === 'Escape' && !gerando) onClose(); };
+    const fechar = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', fechar);
     return () => window.removeEventListener('keydown', fechar);
-  }, [isOpen, gerando, onClose]);
-
-  function alterar<K extends keyof FormularioOrcamento>(campo: K, valor: FormularioOrcamento[K]) {
-    setFormulario(atual => ({ ...atual, [campo]: valor }));
-    if (typeof valor === 'string' && (campo === 'clienteNome' || campo === 'clienteDocumento' || campo === 'clienteContato')) {
-      aoEditarCliente(campo, valor);
-    }
-    setMensagem('');
-  }
-
-  function baixar(arquivo: Blob, extensao: string) {
-    const url = URL.createObjectURL(arquivo);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `orcamento-${formulario.referencia.replace(/[^a-zA-Z0-9_-]/g, '-')}.${extensao}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  }
-
-  async function solicitarPdf() {
-    const dados = validarOrcamentoFormal({ ...formulario, itens: itensPdf });
-    const form = new FormData();
-    if (imagem) {
-      form.append('orcamento', JSON.stringify(dados));
-      form.append('imagem', imagem.arquivo, 'imagem-exemplo');
-    }
-    const resposta = await fetch('/api/orcamentos/pdf', {
-      method: 'POST',
-      ...(imagem ? { body: form } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) }),
-    });
-    if (!resposta.ok) {
-      const erroResposta = await resposta.json();
-      throw new Error(erroResposta.erro || 'Não foi possível gerar o orçamento.');
-    }
-    return resposta.blob();
-  }
+  }, [isOpen, onClose]);
 
   function anexarImagem(arquivo: Blob) {
     setErro('');
-    setMensagem('');
     if (!TIPOS_IMAGEM_ORCAMENTO.includes(arquivo.type) || !arquivo.size || arquivo.size > LIMITE_IMAGEM_ORCAMENTO) {
       setErro('Use uma imagem PNG, JPG ou WebP de até 5 MB.');
       return;
@@ -110,22 +60,6 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
     }
   }
 
-  async function gerar(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (gerando) return;
-    setErro('');
-    setMensagem('');
-    try {
-      setGerando(true);
-      baixar(await solicitarPdf(), 'pdf');
-      setMensagem('PDF gerado! Confira o arquivo nos downloads do navegador.');
-    } catch (error) {
-      setErro(error instanceof Error ? error.message : 'Não foi possível gerar o PDF. Tente novamente.');
-    } finally {
-      setGerando(false);
-    }
-  }
-
   if (!isOpen) return null;
 
   return (
@@ -133,19 +67,19 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
       <section role="dialog" aria-modal="true" aria-labelledby="titulo-orcamento-pdf" className="modal-panel w-full max-w-3xl rounded-xl bg-surface shadow-xl"
         onPaste={event => {
           const arquivo = Array.from(event.clipboardData.files).find(file => file.type.startsWith('image/'));
-          if (!arquivo || gerando) return;
+          if (!arquivo) return;
           event.preventDefault();
           anexarImagem(arquivo);
         }}>
         <div className="flex items-center justify-between gap-3 border-b p-4 sm:px-6">
           <div>
             <h2 id="titulo-orcamento-pdf" className="text-lg font-bold text-primary-ink">Orçamento formal em PDF</h2>
-            <p className="text-sm text-muted">Revise os dados e as condições antes de salvar.</p>
+            <p className="text-sm text-muted">Edite os dados usados no PDF.</p>
           </div>
-          <button type="button" onClick={onClose} disabled={gerando} aria-label="Fechar orçamento em PDF" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface-muted disabled:opacity-50"><X size={20} /></button>
+          <button type="button" onClick={onClose} aria-label="Fechar orçamento em PDF" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface-muted disabled:opacity-50"><X size={20} /></button>
         </div>
-        <form onSubmit={gerar} className="p-4 sm:p-6">
-          <fieldset disabled={gerando} className="space-y-5">
+        <form onSubmit={event => { event.preventDefault(); onClose(); }} className="p-4 sm:p-6">
+          <fieldset className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-soft p-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/logo-gyn-acrilico.png" alt="Logo da GYN Acrílico" className="h-20 w-40 rounded bg-white object-contain" />
@@ -189,12 +123,10 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={imagem.url} alt="Imagem de exemplo do material" className="h-16 w-24 rounded object-contain" />
               <span className="flex-1 text-sm">Imagem de exemplo</span>
-              <button type="button" onClick={() => { setImagem(null); setErro(''); setMensagem(''); }} className="text-sm text-danger-ink">Remover</button>
+              <button type="button" onClick={() => { setImagem(null); setErro(''); }} className="text-sm text-danger-ink">Remover</button>
             </div>}
             {erro && <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">{erro}</p>}
-            {mensagem && <p role="status" className="rounded-lg bg-success-soft p-3 text-sm text-success-ink">{mensagem}</p>}
             <div className="flex flex-wrap justify-end gap-3 border-t pt-4">
-              <button type="button" onClick={onClose} className="min-h-11 rounded-lg bg-surface-muted px-4 py-2 font-semibold text-secondary">Fechar</button>
               <input hidden ref={seletorImagem} type="file" accept={TIPOS_IMAGEM_ORCAMENTO.join(',')} onChange={event => {
                 const arquivo = event.target.files?.[0];
                 event.target.value = '';
@@ -207,7 +139,7 @@ export default function ModalOrcamentoPdf({ isOpen, itens, onClose, aoEditarClie
                   <button type="button" onClick={() => seletorImagem.current?.click()} className="rounded p-2 text-left text-sm hover:bg-surface-muted">Anexar arquivo</button>
                 </div>
               </details>
-              <button type="submit" disabled={itens.length === 0} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 font-semibold text-white hover:bg-primary-hover disabled:opacity-50"><FileDown size={18} />{gerando ? 'Processando...' : 'Baixar PDF'}</button>
+              <button type="submit" className="min-h-11 rounded-lg bg-primary px-4 py-2 font-semibold text-white hover:bg-primary-hover">Concluir edição</button>
             </div>
           </fieldset>
         </form>
