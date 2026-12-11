@@ -6,6 +6,7 @@ export const TIPOS_IMAGEM_ORCAMENTO = ['image/png', 'image/jpeg', 'image/webp'];
 
 export interface ItemFormal {
   descricao: string;
+  descricaoMaterial?: string;
   composicao?: string[];
   quantidade: number;
   valorUnitario: number;
@@ -62,12 +63,17 @@ export function formularioInicial(): FormularioOrcamento {
 }
 
 export function itensParaPdf(itens: ItemOrcamento[]): ItemFormal[] {
-  return itens.map(item => ({
-    descricao: nomeItem(item),
-    ...(item.composicao?.length ? { composicao: item.composicao } : {}),
-    quantidade: item.quantidade,
-    valorUnitario: item.valorMaterial,
-  }));
+  return itens.map(item => {
+    const descricao = nomeItem(item);
+    const material = item.descricaoMaterial?.replace(/^\s*-?\s*\d+(?:[.,]\d+)?x\s*/, '').trim();
+    return {
+      descricao,
+      ...(item.composicao?.length ? { composicao: item.composicao }
+        : material && material !== descricao ? { descricaoMaterial: material } : {}),
+      quantidade: item.quantidade,
+      valorUnitario: item.valorMaterial,
+    };
+  });
 }
 
 const centavos = (valor: number) => Math.round((valor + Number.EPSILON) * 100);
@@ -118,13 +124,18 @@ export function validarOrcamentoFormal(valor: unknown): OrcamentoFormal {
     if (typeof i.descricao !== 'string' || !i.descricao.trim() || i.descricao.length > 1000) throw new Error('Confira a descrição dos itens (máximo de 1000 caracteres).');
     if (typeof i.quantidade !== 'number' || !Number.isFinite(i.quantidade) || i.quantidade <= 0 || i.quantidade > 1_000_000) throw new Error('Quantidade inválida nos itens.');
     if (typeof i.valorUnitario !== 'number' || !Number.isFinite(i.valorUnitario) || i.valorUnitario < 0 || i.valorUnitario > 1_000_000_000) throw new Error('Preço unitário inválido.');
+    const material = i.descricaoMaterial;
+    if (material !== undefined && (typeof material !== 'string' || material.length > 1000)) {
+      throw new Error('Confira a descrição do material.');
+    }
     const composicao: unknown = i.composicao;
     if (composicao !== undefined && (!Array.isArray(composicao)
       || composicao.some(peca => typeof peca !== 'string' || !peca.trim() || peca.length > 2100))) {
       throw new Error('Confira a descrição das peças do grupo.');
     }
     return { descricao: i.descricao.trim().replace(/\s+/g, ' '), quantidade: i.quantidade, valorUnitario: centavos(i.valorUnitario) / 100,
-      ...(composicao?.length ? { composicao: composicao.map((peca: string) => peca.trim().replace(/\s+/g, ' ')) } : {}) };
+      ...(composicao?.length ? { composicao: composicao.map((peca: string) => peca.trim().replace(/\s+/g, ' ')) }
+        : material?.trim() ? { descricaoMaterial: material.trim().replace(/\s+/g, ' ') } : {}) };
   });
   const desconto = dinheiro('desconto'), frete = dinheiro('frete'), entradaPercentual = dinheiro('entradaPercentual', 100);
   const totais = totaisOrcamento(itens, desconto, frete, entradaPercentual);

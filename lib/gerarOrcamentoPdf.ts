@@ -109,14 +109,15 @@ export async function gerarOrcamentoPdf(dados: OrcamentoFormal, logo: Uint8Array
   cabecalhoTabela();
   for (const [indice, item] of dados.itens.entries()) {
     const descricao = linhas(item.descricao, 241, 9.5);
-    const composicao = (item.composicao ?? []).flatMap(peca => linhas(`• ${peca}`, 229, 8));
+    const detalhes = item.composicao?.length ? item.composicao.flatMap(peca => linhas(`• ${peca}`, 229, 8))
+      : item.descricaoMaterial ? linhas(item.descricaoMaterial, 229, 8) : [];
     const alturaTitulo = Math.max(34, descricao.length * 13 + 14);
-    const alturaCompleta = alturaTitulo + composicao.length * 11;
+    const alturaCompleta = alturaTitulo + detalhes.length * 11;
     const limiteTabela = A4.rodape - 10;
     const maximoPagina = limiteTabela - 125;
     espaco(alturaCompleta <= maximoPagina ? alturaCompleta : alturaTitulo + 11, true);
     const quantidadeInicial = Math.max(0, Math.floor((limiteTabela - y - alturaTitulo) / 11));
-    const primeirasPecas = composicao.slice(0, quantidadeInicial);
+    const primeirasPecas = detalhes.slice(0, quantidadeInicial);
     const altura = alturaTitulo + primeirasPecas.length * 11;
     const fundo = rgb(0.975, 0.975, 0.975);
     if (indice % 2 === 0) caixa(A4.margem, y, largura, altura, fundo);
@@ -129,16 +130,16 @@ export async function gerarOrcamentoPdf(dados: OrcamentoFormal, logo: Uint8Array
     primeirasPecas.forEach((trecho, i) => texto(trecho, 78, y + descricao.length * 13 + 11 + i * 11, 8, regular, muted));
     y += altura;
     linha(y);
-    for (let inicio = primeirasPecas.length; inicio < composicao.length;) {
+    for (let inicio = primeirasPecas.length; inicio < detalhes.length;) {
       novaPagina();
       cabecalhoTabela();
       const alturaContinuacao = 30;
       const quantidade = Math.floor((limiteTabela - y - alturaContinuacao) / 11);
-      const trechos = composicao.slice(inicio, inicio + quantidade);
+      const trechos = detalhes.slice(inicio, inicio + quantidade);
       const altura = alturaContinuacao + trechos.length * 11;
       if (indice % 2 === 0) caixa(A4.margem, y, largura, altura, fundo);
       texto(String(indice + 1).padStart(2, '0'), 48, y + 10, 8, regular, muted);
-      texto('Composição do grupo (continuação)', 70, y + 9, 8, bold, muted);
+      texto(item.composicao?.length ? 'Composição do grupo (continuação)' : 'Material (continuação)', 70, y + 9, 8, bold, muted);
       trechos.forEach((trecho, i) => texto(trecho, 78, y + 23 + i * 11, 8, regular, muted));
       y += altura;
       linha(y);
