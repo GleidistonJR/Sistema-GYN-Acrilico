@@ -154,7 +154,8 @@ export default function ResumoOrcamento({
 
   function alcaOrdem(id: string, nome: string, ordem: string[], grupo = false) {
     return <button type="button" aria-label={`Arrastar ${nome}`} title="Arraste ou use as teclas ↑ e ↓ para mover"
-      className="grid size-9 shrink-0 touch-none cursor-grab select-none place-items-center rounded text-muted hover:bg-surface-hover hover:text-success-ink active:cursor-grabbing"
+      style={{ touchAction: 'none' }}
+      className="grid size-9 shrink-0 cursor-grab select-none place-items-center rounded text-muted hover:bg-surface-hover hover:text-success-ink active:cursor-grabbing"
       onPointerDown={evento => {
         if (!evento.isPrimary || evento.button !== 0) return;
         const { pointerId, clientX, clientY } = evento;
