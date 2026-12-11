@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFPage, type PDFFont } from 'pdf-lib';
 import { totaisOrcamento, type OrcamentoFormal } from './orcamentoFormal';
+import { ANEXO_ORCAMENTO, IMAGEM_ORCAMENTO } from './orcamentoEditavel';
 
 const A4 = { largura: 595.28, altura: 841.89, margem: 42, rodape: 792 };
 const destaque = rgb(0.20, 0.20, 0.20), borda = rgb(0.70, 0.70, 0.70);
@@ -7,11 +8,15 @@ const ink = rgb(0.20, 0.20, 0.20), muted = rgb(0.40, 0.40, 0.40), light = rgb(0.
 const moeda = (valor: number) => valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataBr = (valor: string) => valor.split('-').reverse().join('/');
 
-export async function gerarOrcamentoPdf(dados: OrcamentoFormal, logo: Uint8Array, imagemExemplo?: Uint8Array) {
+export async function gerarOrcamentoPdf(dados: OrcamentoFormal, logo: Uint8Array, imagemExemplo?: Uint8Array, editavel?: Uint8Array) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Orçamento ${dados.referencia} - GYN Acrílico`);
   pdf.setAuthor('GYN Acrílico');
   pdf.setSubject(`Orçamento para ${dados.clienteNome}`);
+  if (editavel) {
+    await pdf.attach(editavel, ANEXO_ORCAMENTO, { mimeType: 'application/octet-stream', description: 'Orçamento editável protegido' });
+    if (imagemExemplo) await pdf.attach(imagemExemplo, IMAGEM_ORCAMENTO, { mimeType: 'image/jpeg', description: 'Imagem de referência' });
+  }
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const marca = await pdf.embedPng(logo);

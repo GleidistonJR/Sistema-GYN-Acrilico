@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Layers, Pencil, Trash2, Plus, Copy, Check, Trash, FileDown, ShoppingCart, Ungroup } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Layers, Pencil, Trash2, Plus, Copy, Check, Trash, FileDown, FileUp, ShoppingCart, Ungroup } from 'lucide-react';
 import { ItemOrcamento } from './utils/constants';
 import { formatarMoeda } from './utils/formatarMoeda';
 import { useState } from 'react';
@@ -39,6 +39,10 @@ interface ResumoOrcamentoProps {
   salvarPdf: () => void;
   gerandoPdf: boolean;
   erroPdf: string;
+  importarPdf: (arquivo: File) => void;
+  importandoPdf: boolean;
+  avisoPdf: string;
+  moverItem: (id: string, passo: -1 | 1, grupoId?: string) => void;
   abrirVenda: () => void;
   renomear: (id: string, nome: string) => void;
 }
@@ -85,26 +89,39 @@ export default function ResumoOrcamento({
   itens, grupos, agrupar, renomearGrupo, desagrupar, alterarPreco, quantidade, setQuantidade, calculoAtual,
   handleAdicionarItem, handleRemoverItem, calculoPendente, erroCalculo,
   valorTotalOrcamento, handleCopiarOrcamento, copiado, abrirModal,
-  itemEditandoId, cancelarEdicao, abrirPersonalizado, editarInformacoesPdf, salvarPdf, gerandoPdf, erroPdf, abrirVenda, renomear
+  itemEditandoId, cancelarEdicao, abrirPersonalizado, editarInformacoesPdf, salvarPdf, gerandoPdf, erroPdf, abrirVenda, renomear,
+  importarPdf, importandoPdf, avisoPdf, moverItem,
 }: ResumoOrcamentoProps) {
   const [marcados, setMarcados] = useState<string[]>([]);
   const [nomeGrupo, setNomeGrupo] = useState('');
   const [expandidos, setExpandidos] = useState<string[]>([]);
   const selecionados = itens.filter(item => !item.grupoId && marcados.includes(item.id));
+  const linhas = linhasOrcamento(itens, grupos);
 
   function abrirGrupo(id: string) {
     setExpandidos(atuais => atuais.includes(id) ? atuais.filter(aberto => aberto !== id) : [...atuais, id]);
   }
 
-  function renderizarItem(item: ItemOrcamento, avulso: boolean) {
+  function controlesOrdem(id: string, nome: string, indice: number, quantidade: number, grupoId?: string) {
+    const classe = 'flex size-8 items-center justify-center rounded text-muted hover:bg-surface-hover disabled:opacity-30 disabled:hover:bg-transparent';
+    return <div className="flex shrink-0">
+      <button type="button" aria-label={`Subir ${nome}`} title="Mover para cima" className={classe} disabled={indice === 0}
+        onClick={() => moverItem(id, -1, grupoId)}><ArrowUp size={15} /></button>
+      <button type="button" aria-label={`Descer ${nome}`} title="Mover para baixo" className={classe} disabled={indice === quantidade - 1}
+        onClick={() => moverItem(id, 1, grupoId)}><ArrowDown size={15} /></button>
+    </div>;
+  }
+
+  function renderizarItem(item: ItemOrcamento, indice: number, quantidade: number, grupoId?: string) {
     const detalhe = item.descricaoMaterial ?? item.descricaoTexto.split('\n')[0].replace(/^-\s*/, '');
     return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
       <div className="flex min-w-0 flex-1 items-start gap-2">
-        {avulso && <input type="checkbox" aria-label={`Selecionar ${nomeItem(item)} para agrupar`}
-          className="mt-1 shrink-0 accent-primary" checked={marcados.includes(item.id)} onChange={event => {
+        {!grupoId && <label className="-my-1 flex size-9 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-surface-muted">
+          <input type="checkbox" aria-label={`Selecionar ${nomeItem(item)} para agrupar`}
+          className="size-5 cursor-pointer accent-primary" checked={marcados.includes(item.id)} onChange={event => {
             const marcado = event.target.checked;
             setMarcados(atuais => marcado ? [...atuais, item.id] : atuais.filter(id => id !== item.id));
-          }} />}
+          }} /></label>}
         <div className="min-w-0">
           <TextoEditavel valor={nomeItem(item)} rotulo="Nome da peça" aoSalvar={nome => renomear(item.id, nome)} />
           {item.descricaoMaterial && item.tituloPersonalizado
@@ -114,6 +131,7 @@ export default function ResumoOrcamento({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <PrecoEditavel valor={item.valorTotalItem} aoSalvar={valor => alterarPreco(item.id, valor)} />
+        {controlesOrdem(item.id, nomeItem(item), indice, quantidade, grupoId)}
         <button type="button" onClick={() => abrirModal(item.id)} aria-label="Editar e recalcular item" title="Editar e recalcular item"
           className="mobile-touch-target rounded-full bg-warning-soft p-2.5 text-warning-ink"><Pencil size={16} /></button>
         <button type="button" onClick={() => {
@@ -180,8 +198,21 @@ export default function ResumoOrcamento({
         <div>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line mb-4">
             <h2 className="text-xl font-bold text-primary-ink">Resumo do orçamento</h2>
-            <button type="button" onClick={abrirPersonalizado} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm font-semibold text-warning-ink hover:bg-warning-soft"><Plus size={17} />Item personalizado</button>
+            <div className="flex flex-wrap gap-2">
+              <label className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-line-strong px-3 py-2 text-sm font-semibold text-secondary focus-within:ring-2 ${importandoPdf || gerandoPdf ? 'opacity-50' : 'hover:bg-surface-muted'}`}>
+                <FileUp size={17} />{importandoPdf ? 'Importando…' : 'Importar orçamento'}
+                <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={importandoPdf || gerandoPdf} aria-label="Importar orçamento em PDF"
+                  onChange={evento => {
+                    const arquivo = evento.target.files?.[0];
+                    evento.target.value = '';
+                    if (arquivo) importarPdf(arquivo);
+                  }} />
+              </label>
+              <button type="button" onClick={abrirPersonalizado} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm font-semibold text-warning-ink hover:bg-warning-soft"><Plus size={17} />Item personalizado</button>
+            </div>
           </div>
+          {avisoPdf && <p role="status" className="mb-2 text-sm text-success-ink">{avisoPdf}</p>}
+          {erroPdf && <p role="alert" className="mb-2 rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">{erroPdf}</p>}
 
           {itens.length === 0 ? (
             <div className="text-center py-12 text-subtle">
@@ -209,8 +240,8 @@ export default function ResumoOrcamento({
                 </> : <p className="text-xs text-muted">Marque duas ou mais peças para criar um grupo. Dê dois cliques no nome ou preço para editar.</p>}
               </form>
               <div className="max-h-100 divide-y divide-line overflow-y-auto pr-1">
-                {linhasOrcamento(itens, grupos).map(linha => {
-                  if ('item' in linha) return renderizarItem(linha.item, true);
+                {linhas.map((linha, indice) => {
+                  if ('item' in linha) return renderizarItem(linha.item, indice, linhas.length);
                   const { grupo, itens: membros } = linha;
                   const aberto = expandidos.includes(grupo.id);
                   return <div key={grupo.id} className="py-2">
@@ -222,11 +253,12 @@ export default function ResumoOrcamento({
                         <p className="text-xs text-muted">{membros.length} item(ns)</p>
                       </div>
                       <span className="font-bold text-success-ink">R$ {formatarMoeda(totalItens(membros))}</span>
+                      {controlesOrdem(grupo.id, grupo.nome, indice, linhas.length)}
                       <button type="button" aria-label="Desagrupar itens" title="Desagrupar itens" className="rounded p-1.5 text-muted hover:bg-surface"
                         onClick={() => desagrupar(grupo.id)}><Ungroup size={17} /></button>
                     </div>
                     <div id={grupo.id} hidden={!aberto} className="ml-2 divide-y divide-line border-l border-line pl-2">
-                      {membros.map(item => renderizarItem(item, false))}
+                      {membros.map((item, indice) => renderizarItem(item, indice, membros.length, grupo.id))}
                     </div>
                   </div>;
                 })}
@@ -256,14 +288,13 @@ export default function ResumoOrcamento({
             {copiado ? 'Copiado com sucesso' : 'Copiar orçamento consolidado'}
           </button>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={editarInformacoesPdf} disabled={gerandoPdf} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line-strong px-2 py-3 text-sm font-semibold text-secondary hover:bg-surface-soft disabled:opacity-50">
+            <button type="button" onClick={editarInformacoesPdf} disabled={gerandoPdf || importandoPdf} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line-strong px-2 py-3 text-sm font-semibold text-secondary hover:bg-surface-soft disabled:opacity-50">
               <Pencil size={17} className="shrink-0" />Editar informações
             </button>
-            <button type="button" onClick={salvarPdf} disabled={itens.length === 0 || gerandoPdf} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-primary-ink px-2 py-3 text-sm font-bold text-primary-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:border-line disabled:text-subtle">
+            <button type="button" onClick={salvarPdf} disabled={itens.length === 0 || gerandoPdf || importandoPdf} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-primary-ink px-2 py-3 text-sm font-bold text-primary-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:border-line disabled:text-subtle">
               <FileDown size={18} className="shrink-0" />{gerandoPdf ? 'Gerando PDF…' : 'Salvar orçamento em PDF'}
             </button>
           </div>
-          {erroPdf && <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">{erroPdf}</p>}
           <button type="button" onClick={abrirVenda} className="flex w-full min-h-12 items-center justify-center gap-2 rounded-xl bg-success-soft px-4 py-3 font-bold text-success-ink hover:bg-surface-hover">
             <ShoppingCart size={18} />{itens.length ? 'Gerar venda' : 'Consultar envios de venda'}
           </button>

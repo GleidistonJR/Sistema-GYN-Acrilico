@@ -38,6 +38,21 @@ export function alterarTotalItem(item: ItemOrcamento, valor: number): ItemOrcame
   return { ...item, valorMaterial, valorTotalItem: valor, descricaoTexto: `${descricao}\n  (${detalhe})` };
 }
 
+export function moverLinhaOrcamento(itens: ItemOrcamento[], grupos: GrupoOrcamento[], id: string, passo: -1 | 1, grupoId?: string) {
+  const linhas = linhasOrcamento(itens, grupos);
+  function trocar<T>(lista: T[], indice: number) {
+    const destino = indice + passo;
+    if (indice >= 0 && destino >= 0 && destino < lista.length) {
+      [lista[indice], lista[destino]] = [lista[destino], lista[indice]];
+    }
+  }
+  if (grupoId) {
+    const linha = linhas.find(linha => 'grupo' in linha && linha.grupo.id === grupoId);
+    if (linha && 'grupo' in linha) trocar(linha.itens, linha.itens.findIndex(item => item.id === id));
+  } else trocar(linhas, linhas.findIndex(linha => ('item' in linha ? linha.item.id : linha.grupo.id) === id));
+  return linhas.flatMap(linha => 'item' in linha ? [linha.item] : linha.itens);
+}
+
 export function itensConsolidados(itens: ItemOrcamento[], grupos: GrupoOrcamento[]): ItemOrcamento[] {
   return linhasOrcamento(itens, grupos).map(linha => {
     if ('item' in linha) {

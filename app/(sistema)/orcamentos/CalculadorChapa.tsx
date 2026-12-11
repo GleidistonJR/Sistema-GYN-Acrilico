@@ -2,6 +2,7 @@
 
 import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { formularioInicial, itensParaPdf, validarOrcamentoFormal, type FormularioOrcamento } from '@/lib/orcamentoFormal';
+import { ANEXO_ORCAMENTO, IMAGEM_ORCAMENTO, LIMITE_ORCAMENTO_EDITAVEL, LIMITE_PDF_IMPORTADO, type OrcamentoEditavel } from '@/lib/orcamentoEditavel';
 import { useDadosAtualizados } from '@/lib/useDadosAtualizados';
 import { ItemOrcamento } from './utils/constants';
 import MenuLateral from './MenuLateral';
@@ -14,7 +15,7 @@ import ModalOrcamentoPdf from './ModalOrcamentoPdf';
 import { buscarVendedorPdf } from './actions';
 import ModalGerarVenda from './ModalGerarVenda';
 import { renomearItem } from './utils/nomeItem';
-import { alterarTotalItem, itensConsolidados, totalItens, type GrupoOrcamento } from './utils/gruposOrcamento';
+import { alterarTotalItem, itensConsolidados, moverLinhaOrcamento, totalItens, type GrupoOrcamento } from './utils/gruposOrcamento';
 
 type ClienteOrcamento = { clienteNome: string; clienteDocumento: string; clienteContato: string };
 
@@ -58,6 +59,9 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
   const [pdfAberto, setPdfAberto] = useState(false);
   const pdfEmAndamento = useRef(false);
   const [gerandoPdf, setGerandoPdf] = useState(false);
+  const [importandoPdf, setImportandoPdf] = useState(false);
+  const [versaoOrcamento, setVersaoOrcamento] = useState(0);
+  const [avisoPdf, setAvisoPdf] = useState('');
   const [erroPdf, setErroPdf] = useState('');
   const [imagemPdf, setImagemPdf] = useState<{ arquivo: Blob; url: string } | null>(null);
   const [formularioPdf, setFormularioPdf] = useState<FormularioOrcamento>(() => ({
@@ -85,7 +89,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
     try {
       const vendedor = formularioPdf.vendedor.trim() || await buscarVendedorPdf();
       const dados = validarOrcamentoFormal({ ...formularioPdf, vendedor, itens: itensParaPdf(consolidados) });
-      const json = JSON.stringify(dados);
+      const json = JSON.stringify({ ...dados, editavel: { itens, grupos } });
       const form = new FormData();
       if (imagemPdf) {
         form.append('orcamento', json);
@@ -113,6 +117,58 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
     } finally {
       pdfEmAndamento.current = false;
       setGerandoPdf(false);
+    }
+  }
+
+  async function importarPdf(arquivo: File) {
+    if (pdfEmAndamento.current) return;
+    setErroPdf('');
+    setAvisoPdf('');
+    if (!arquivo.size || arquivo.size > LIMITE_PDF_IMPORTADO) {
+      setErroPdf('Selecione um PDF de até 16 MB.');
+      return;
+    }
+    pdfEmAndamento.current = true;
+    setImportandoPdf(true);
+    try {
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+      const tarefa = pdfjs.getDocument({ data: await arquivo.arrayBuffer(), isEvalSupported: false });
+      let anexos;
+      try {
+        anexos = await (await tarefa.promise).getAttachments();
+      } finally {
+        await tarefa.destroy();
+      }
+      const protegido = anexos?.[ANEXO_ORCAMENTO]?.content;
+      if (!protegido || protegido.length > LIMITE_ORCAMENTO_EDITAVEL * 2) {
+        throw new Error('Este PDF não contém um orçamento editável. Use um PDF salvo pelo sistema com a opção de importação.');
+      }
+      const resposta = await fetch('/api/orcamentos/pdf', {
+        method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(protegido),
+      });
+      if (!resposta.ok) throw new Error((await resposta.json().catch(() => null))?.erro || 'Não foi possível importar o orçamento.');
+      const { itens, grupos, formulario }: OrcamentoEditavel = await resposta.json();
+      if (consolidados.length && !window.confirm('Substituir o orçamento aberto pelo orçamento deste PDF?')) return;
+      const foto = anexos?.[IMAGEM_ORCAMENTO]?.content;
+      const imagem = foto?.[0] === 0xff && foto[1] === 0xd8
+        ? new Blob([new Uint8Array(foto)], { type: 'image/jpeg' }) : null;
+      setItens(itens);
+      setGrupos(grupos);
+      setFormularioPdf(formulario);
+      setClienteOrcamento({ clienteNome: formulario.clienteNome, clienteContato: formulario.clienteContato, clienteDocumento: formulario.clienteDocumento });
+      setImagemPdf(imagem ? { arquivo: imagem, url: URL.createObjectURL(imagem) } : null);
+      setItemEditandoId(null);
+      setItensVenda(null);
+      setQtdItemInp(1);
+      setCopiado(false);
+      setVersaoOrcamento(n => n + 1);
+      setAvisoPdf(`Orçamento ${formulario.referencia} importado.`);
+    } catch (falha) {
+      setErroPdf(falha instanceof Error ? falha.message : 'Não foi possível ler este PDF.');
+    } finally {
+      pdfEmAndamento.current = false;
+      setImportandoPdf(false);
     }
   }
 
@@ -297,6 +353,7 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
           />
 
           <ResumoOrcamento
+            key={versaoOrcamento}
             itens={itens} grupos={grupos} quantidade={qtdItemInp} setQuantidade={setQtdItemInp}
             calculoAtual={calculoAtual} handleAdicionarItem={handleAdicionarItem}
             calculoPendente={calculoPendente}
@@ -311,6 +368,11 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
             copiado={copiado} abrirModal={(id) => CarregarEdicao(id)}
             abrirPersonalizado={() => { setPersonalizadoEditando(null); setPersonalizadoAberto(true); }}
             editarInformacoesPdf={editarInformacoesPdf} salvarPdf={salvarPdf} gerandoPdf={gerandoPdf} erroPdf={erroPdf}
+            importarPdf={importarPdf} importandoPdf={importandoPdf} avisoPdf={avisoPdf}
+            moverItem={(id, passo, grupoId) => {
+              setItens(atuais => moverLinhaOrcamento(atuais, grupos, id, passo, grupoId));
+              setCopiado(false);
+            }}
             abrirVenda={() => aoGerarVenda ? aoGerarVenda(itensConsolidados(itens, []), clienteOrcamento) : itensVenda ? setVendaAberta(true) : prepararVenda()}
             renomear={(id, nome) => {
               setItens(atuais => atuais.map(item => item.id === id ? renomearItem(item, nome) : item));
