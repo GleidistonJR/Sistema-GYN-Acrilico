@@ -1,6 +1,6 @@
 import 'server-only';
 import { ErroPlataforma } from './bling';
-import { numeroPedido } from './pedidosCliente.mjs';
+import { dadosPedidoDoCartao, numeroPedido, pedidoDoCartao } from './pedidosCliente.mjs';
 import { createHash } from 'node:crypto';
 
 export function configuracaoTrello() {
@@ -53,6 +53,33 @@ type ListaPedido = { id: string; name: string; closed: boolean };
 type LocalCartao = { id: string; idList: string; shortLink: string; closed: boolean; mirrorSourceId?: string | null };
 type CartaoFinanceiro = LocalCartao & { name: string };
 const nomeNormalizado = (nome: string) => nome.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+type CartaoBusca = Cartao & { idBoard: string; mirrorSourceId?: string | null };
+const camposBusca = 'id,idBoard,name,desc,shortUrl,mirrorSourceId';
+
+export async function buscarPedidosNoTrello(termo: string, numero: string | null) {
+  const config = configuracaoTrello();
+  if (!config) return [];
+  const quadro = await quadroTrello(config);
+  const query = new URLSearchParams({ query: numero ?? termo, idBoards: quadro, modelTypes: 'cards', card_fields: camposBusca, cards_limit: '40' });
+  const { cards } = await trello<{ cards: CartaoBusca[] }>(config, '/search?' + query);
+  return cards.filter(card => card.idBoard === quadro && !card.mirrorSourceId)
+    .map(dadosPedidoDoCartao).filter(pedido => pedido && (numero ? pedido.numero === numero : nomeNormalizado(pedido.titulo).includes(nomeNormalizado(termo))))
+    .filter(pedido => pedido !== null);
+}
+
+export async function importarPedidoParaVinculo(atalho: string) {
+  const config = configuracaoTrello();
+  if (!config) return null;
+  const [quadro, card] = await Promise.all([
+    quadroTrello(config),
+    trello<CartaoBusca>(config, `/cards/${encodeURIComponent(atalho)}?fields=${camposBusca}`),
+  ]);
+  if (card.idBoard !== quadro || card.mirrorSourceId) return null;
+  const dados = dadosPedidoDoCartao(card);
+  if (!dados || dados.cartao !== atalho) return null;
+  return pedidoDoCartao(card) ?? { ...dados, telefone: '', resumo: null };
+}
+
 const listaFinanceira = (nome: string) => /^(?:financeiro\b|antigos nao pagos$)/.test(nomeNormalizado(nome));
 const listaEntrega = (nome: string) => /^entregues?(?:\s|$)/.test(nomeNormalizado(nome));
 type QuadroPedidos = { quadro: string; listas: ListaPedido[]; financeiro: CartaoFinanceiro[] };

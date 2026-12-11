@@ -1,7 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { acessoConversa, mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 import { numeroPedido, pedidosDoCliente, telefonePedido } from '@/lib/integracoes/pedidosCliente.mjs';
-import { situacaoPedidosTrello } from '@/lib/integracoes/trello';
+import { buscarPedidosNoTrello, importarPedidoParaVinculo, situacaoPedidosTrello } from '@/lib/integracoes/trello';
+import { ErroPlataforma } from '@/lib/integracoes/bling';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -16,19 +17,34 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       erro: 'Informe o título do cartão, o número do pedido ou o telefone antigo com DDD.',
     }, { status: 400, headers: privado });
     const titulo = termo.replace(/[\\%_]/g, '\\$&');
-    const pedidos = await prisma.pedidoCliente.findMany({
-      where: {
-        OR: [
-          ...(numero ? [{ numero }] : []),
-          ...(telefone ? [{ telefone }] : []),
-          ...(!numero && !telefone ? [{ titulo: { contains: titulo, mode: 'insensitive' as const } }] : []),
-        ],
-        NOT: pedidosDoCliente(acesso.cliente),
-      },
-      select: { cartao: true, titulo: true, criadoEm: true },
-      orderBy: [{ criadoEm: 'desc' }, { cartao: 'desc' }],
-      take: 31,
-    });
+    const vinculo = pedidosDoCliente(acesso.cliente);
+    const [locais, remotos] = await Promise.all([
+      prisma.pedidoCliente.findMany({
+        where: {
+          OR: [
+            ...(numero ? [{ numero }] : []),
+            ...(telefone ? [{ telefone }] : []),
+            ...(!numero && !telefone ? [{ titulo: { contains: titulo, mode: 'insensitive' as const } }] : []),
+          ],
+          NOT: vinculo,
+        },
+        select: { cartao: true, titulo: true, criadoEm: true },
+        orderBy: [{ criadoEm: 'desc' }, { cartao: 'desc' }],
+        take: 31,
+      }),
+      telefone ? [] : buscarPedidosNoTrello(termo, numero).catch(() => null),
+    ]);
+    if (!remotos && !locais.length) return Response.json({
+      erro: 'Não foi possível consultar o Trello agora. Tente novamente.',
+    }, { status: 502, headers: privado });
+    const vinculados = remotos?.length ? await prisma.pedidoCliente.findMany({
+      where: { cartao: { in: remotos.map(pedido => pedido.cartao) }, ...vinculo },
+      select: { cartao: true },
+    }) : [];
+    const ocultos = new Set(vinculados.map(pedido => pedido.cartao));
+    const pedidos = [...new Map([...(remotos ?? []), ...locais].map(pedido => [pedido.cartao, pedido])).values()]
+      .filter(pedido => !ocultos.has(pedido.cartao))
+      .sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime() || b.cartao.localeCompare(a.cartao));
     return Response.json({ pedidos: pedidos.slice(0, 30), mais: pedidos.length > 30 }, { headers: privado });
   }
   const offset = Number(query.get('offset') ?? 0);
@@ -61,8 +77,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const cartao = dados?.cartao;
   if (typeof cartao !== 'string' || !/^[a-z\d]{1,100}$/i.test(cartao)) return json({ erro: 'Pedido inválido.' }, 400);
   const pedido = await prisma.pedidoCliente.findUnique({ where: { cartao }, select: { telefone: true } });
-  if (!pedido) return json({ erro: 'Pedido indisponível.' }, 404);
-  if (telefonePedido(acesso.cliente.telefone) !== pedido.telefone) {
+  if (!pedido) {
+    let importado;
+    try {
+      importado = await importarPedidoParaVinculo(cartao);
+    } catch (erro) {
+      if (erro instanceof ErroPlataforma && erro.status === 404) return json({ erro: 'Pedido indisponível.' }, 404);
+      return json({ erro: 'Não foi possível consultar o Trello agora. Tente novamente.' }, 502);
+    }
+    if (!importado) return json({ erro: 'Pedido indisponível.' }, 404);
+    await prisma.$transaction(async tx => {
+      await tx.pedidoCliente.createMany({ data: [importado], skipDuplicates: true });
+      const registrado = await tx.pedidoCliente.findUniqueOrThrow({ where: { cartao }, select: { telefone: true } });
+      if (telefonePedido(acesso.cliente.telefone) !== registrado.telefone) {
+        await tx.pedidoClienteVinculo.createMany({ data: [{ cartao, clienteId: id }], skipDuplicates: true });
+      }
+    });
+  } else if (telefonePedido(acesso.cliente.telefone) !== pedido.telefone) {
     await prisma.pedidoClienteVinculo.createMany({ data: [{ cartao, clienteId: id }], skipDuplicates: true });
   }
   return json({ ok: true });
