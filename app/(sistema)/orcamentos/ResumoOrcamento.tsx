@@ -199,7 +199,7 @@ export default function ResumoOrcamento({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-line mb-4">
             <h2 className="text-xl font-bold text-primary-ink">Resumo do orçamento</h2>
             <div className="flex flex-wrap gap-2">
-              <label className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-line-strong px-3 py-2 text-sm font-semibold text-secondary focus-within:ring-2 ${importandoPdf || gerandoPdf ? 'opacity-50' : 'hover:bg-surface-muted'}`}>
+              <label className={`relative flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-line-strong px-3 py-2 text-sm font-semibold text-secondary focus-within:ring-2 ${importandoPdf || gerandoPdf ? 'opacity-50' : 'hover:bg-surface-muted'}`}>
                 <FileUp size={17} />{importandoPdf ? 'Importando…' : 'Importar orçamento'}
                 <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={importandoPdf || gerandoPdf} aria-label="Importar orçamento em PDF"
                   onChange={evento => {

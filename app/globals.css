@@ -183,6 +183,7 @@ body {
 }
 
 .sistema-layout:has(> .sistema-conteudo > [data-atendimento]) {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
