@@ -38,18 +38,31 @@ export function alterarTotalItem(item: ItemOrcamento, valor: number): ItemOrcame
   return { ...item, valorMaterial, valorTotalItem: valor, descricaoTexto: `${descricao}\n  (${detalhe})` };
 }
 
-export function moverLinhaOrcamento(itens: ItemOrcamento[], grupos: GrupoOrcamento[], id: string, passo: -1 | 1, grupoId?: string) {
+export type DestinoOrcamento = { id: string; posicao: 'antes' | 'depois' | 'dentro' };
+
+export function moverLinhaOrcamento(itens: ItemOrcamento[], grupos: GrupoOrcamento[], id: string, destino: DestinoOrcamento) {
+  if (id === destino.id) return itens;
   const linhas = linhasOrcamento(itens, grupos);
-  function trocar<T>(lista: T[], indice: number) {
-    const destino = indice + passo;
-    if (indice >= 0 && destino >= 0 && destino < lista.length) {
-      [lista[indice], lista[destino]] = [lista[destino], lista[indice]];
-    }
+  const idLinha = (linha: (typeof linhas)[number]) => 'item' in linha ? linha.item.id : linha.grupo.id;
+  const grupoDe = (id: string) => linhas.find(linha => 'grupo' in linha && linha.itens.some(item => item.id === id));
+  const origem = linhas.find(linha => idLinha(linha) === id) ?? grupoDe(id);
+  const alvo = linhas.find(linha => idLinha(linha) === destino.id) ?? grupoDe(destino.id);
+  if (!origem || !alvo) return itens;
+  const item = 'item' in origem ? origem.item : origem.itens.find(item => item.id === id);
+  const destinoInterno = 'grupo' in alvo && (alvo.grupo.id !== destino.id || destino.posicao === 'dentro');
+  if ((!item && destinoInterno) || (destino.posicao === 'dentro' && !destinoInterno)) return itens;
+
+  if (item && 'grupo' in origem) origem.itens.splice(origem.itens.indexOf(item), 1);
+  else linhas.splice(linhas.indexOf(origem), 1);
+
+  if (destinoInterno && item) {
+    const indice = destino.posicao === 'dentro' ? alvo.itens.length
+      : alvo.itens.findIndex(item => item.id === destino.id) + (destino.posicao === 'depois' ? 1 : 0);
+    alvo.itens.splice(indice, 0, { ...item, grupoId: alvo.grupo.id });
+  } else {
+    const indice = linhas.indexOf(alvo) + (destino.posicao === 'depois' ? 1 : 0);
+    linhas.splice(indice, 0, item ? { item: { ...item, grupoId: undefined } } : origem);
   }
-  if (grupoId) {
-    const linha = linhas.find(linha => 'grupo' in linha && linha.grupo.id === grupoId);
-    if (linha && 'grupo' in linha) trocar(linha.itens, linha.itens.findIndex(item => item.id === id));
-  } else trocar(linhas, linhas.findIndex(linha => ('item' in linha ? linha.item.id : linha.grupo.id) === id));
   return linhas.flatMap(linha => 'item' in linha ? [linha.item] : linha.itens);
 }
 

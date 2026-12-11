@@ -370,8 +370,8 @@ export default function CalculadorChapa({ clienteInicial, aoGerarVenda }: {
             abrirPersonalizado={() => { setPersonalizadoEditando(null); setPersonalizadoAberto(true); }}
             editarInformacoesPdf={editarInformacoesPdf} salvarPdf={salvarPdf} gerandoPdf={gerandoPdf} erroPdf={erroPdf}
             importarPdf={importarPdf} importandoPdf={importandoPdf} avisoPdf={avisoPdf}
-            moverItem={(id, passo, grupoId) => {
-              setItens(atuais => moverLinhaOrcamento(atuais, grupos, id, passo, grupoId));
+            moverItem={(id, destino) => {
+              setItens(atuais => moverLinhaOrcamento(atuais, grupos, id, destino));
               setCopiado(false);
             }}
             abrirVenda={() => aoGerarVenda ? aoGerarVenda(itensConsolidados(itens, []), clienteOrcamento) : itensVenda ? setVendaAberta(true) : prepararVenda()}

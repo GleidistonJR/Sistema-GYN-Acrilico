@@ -1,12 +1,24 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronDown, Layers, Pencil, Trash2, Plus, Copy, Check, Trash, FileDown, FileUp, ShoppingCart, Ungroup } from 'lucide-react';
+import { GripVertical, ChevronDown, Layers, Pencil, Trash2, Plus, Copy, Check, Trash, FileDown, FileUp, ShoppingCart, Ungroup } from 'lucide-react';
 import { ItemOrcamento } from './utils/constants';
 import { formatarMoeda } from './utils/formatarMoeda';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { nomeItem } from './utils/nomeItem';
 import { NumericFormat } from 'react-number-format';
-import { linhasOrcamento, totalItens, type GrupoOrcamento } from './utils/gruposOrcamento';
+import { linhasOrcamento, totalItens, type DestinoOrcamento, type GrupoOrcamento } from './utils/gruposOrcamento';
+
+type Arrasto = { id: string; grupo: boolean; ponteiro: number; inicioX: number; inicioY: number; x: number; y: number; ativo: boolean };
+
+function alvoDoArrasto(arrasto: Arrasto, lista: HTMLElement | null): DestinoOrcamento | null {
+  const alvo = document.elementFromPoint(arrasto.x, arrasto.y)?.closest<HTMLElement>('[data-linha-orcamento]');
+  const id = alvo?.dataset.linhaOrcamento;
+  if (!alvo || !id || id === arrasto.id || !lista?.contains(alvo) || (arrasto.grupo && alvo.hasAttribute('data-peca-do-grupo'))) return null;
+  const caixa = alvo.getBoundingClientRect();
+  const altura = (arrasto.y - caixa.top) / caixa.height;
+  const dentro = !arrasto.grupo && alvo.hasAttribute('data-grupo-orcamento') && altura >= 0.24 && altura <= 0.76;
+  return { id, posicao: dentro ? 'dentro' : altura < 0.5 ? 'antes' : 'depois' };
+}
 
 interface ResumoOrcamentoProps {
   itens: ItemOrcamento[];
@@ -42,7 +54,7 @@ interface ResumoOrcamentoProps {
   importarPdf: (arquivo: File) => void;
   importandoPdf: boolean;
   avisoPdf: string;
-  moverItem: (id: string, passo: -1 | 1, grupoId?: string) => void;
+  moverItem: (id: string, destino: DestinoOrcamento) => void;
   abrirVenda: () => void;
   renomear: (id: string, nome: string) => void;
 }
@@ -95,27 +107,99 @@ export default function ResumoOrcamento({
   const [marcados, setMarcados] = useState<string[]>([]);
   const [nomeGrupo, setNomeGrupo] = useState('');
   const [expandidos, setExpandidos] = useState<string[]>([]);
+  const [arrastando, setArrastando] = useState<string | null>(null);
+  const [destino, setDestino] = useState<DestinoOrcamento | null>(null);
+  const arrasto = useRef<Arrasto | null>(null);
+  const listaItens = useRef<HTMLDivElement>(null);
   const selecionados = itens.filter(item => !item.grupoId && marcados.includes(item.id));
   const linhas = linhasOrcamento(itens, grupos);
+  const idsLinhas = linhas.map(linha => 'item' in linha ? linha.item.id : linha.grupo.id);
+
+  const atualizarDestino = useCallback((proximo: DestinoOrcamento | null) => {
+    setDestino(atual => atual?.id === proximo?.id && atual?.posicao === proximo?.posicao ? atual : proximo);
+  }, []);
+
+  useEffect(() => {
+    if (!arrastando) return;
+    let frame: number;
+    function rolar() {
+      const lista = listaItens.current;
+      const gesto = arrasto.current;
+      if (lista && gesto) {
+        const caixa = lista.getBoundingClientRect();
+        const perto = 32;
+        const delta = gesto.y < caixa.top + perto && gesto.y >= caixa.top - perto ? -10
+          : gesto.y > caixa.bottom - perto && gesto.y <= caixa.bottom + perto ? 10 : 0;
+        if (delta && gesto.x >= caixa.left && gesto.x <= caixa.right) {
+          const anterior = lista.scrollTop;
+          lista.scrollTop += delta;
+          if (lista.scrollTop !== anterior) atualizarDestino(alvoDoArrasto(gesto, lista));
+        }
+      }
+      frame = requestAnimationFrame(rolar);
+    }
+    frame = requestAnimationFrame(rolar);
+    return () => cancelAnimationFrame(frame);
+  }, [arrastando, atualizarDestino]);
+
+  function encerrarArrasto() {
+    arrasto.current = null;
+    setArrastando(null);
+    setDestino(null);
+  }
 
   function abrirGrupo(id: string) {
     setExpandidos(atuais => atuais.includes(id) ? atuais.filter(aberto => aberto !== id) : [...atuais, id]);
   }
 
-  function controlesOrdem(id: string, nome: string, indice: number, quantidade: number, grupoId?: string) {
-    const classe = 'flex size-8 items-center justify-center rounded text-muted hover:bg-surface-hover disabled:opacity-30 disabled:hover:bg-transparent';
-    return <div className="flex shrink-0">
-      <button type="button" aria-label={`Subir ${nome}`} title="Mover para cima" className={classe} disabled={indice === 0}
-        onClick={() => moverItem(id, -1, grupoId)}><ArrowUp size={15} /></button>
-      <button type="button" aria-label={`Descer ${nome}`} title="Mover para baixo" className={classe} disabled={indice === quantidade - 1}
-        onClick={() => moverItem(id, 1, grupoId)}><ArrowDown size={15} /></button>
-    </div>;
+  function alcaOrdem(id: string, nome: string, ordem: string[], grupo = false) {
+    return <button type="button" aria-label={`Arrastar ${nome}`} title="Arraste ou use as teclas ↑ e ↓ para mover"
+      className="grid size-9 shrink-0 touch-none cursor-grab select-none place-items-center rounded text-muted hover:bg-surface-hover hover:text-success-ink active:cursor-grabbing"
+      onPointerDown={evento => {
+        if (!evento.isPrimary || evento.button !== 0) return;
+        const { pointerId, clientX, clientY } = evento;
+        arrasto.current = { id, grupo, ponteiro: pointerId, inicioX: clientX, inicioY: clientY, x: clientX, y: clientY, ativo: false };
+        evento.currentTarget.setPointerCapture(pointerId);
+      }} onPointerMove={evento => {
+        const gesto = arrasto.current;
+        if (!gesto || gesto.ponteiro !== evento.pointerId) return;
+        gesto.x = evento.clientX;
+        gesto.y = evento.clientY;
+        if (!gesto.ativo && Math.hypot(gesto.x - gesto.inicioX, gesto.y - gesto.inicioY) < 5) return;
+        if (!gesto.ativo) { gesto.ativo = true; setArrastando(id); }
+        atualizarDestino(alvoDoArrasto(gesto, listaItens.current));
+      }} onPointerUp={evento => {
+        const gesto = arrasto.current;
+        if (!gesto || gesto.ponteiro !== evento.pointerId) return;
+        gesto.x = evento.clientX;
+        gesto.y = evento.clientY;
+        const alvo = gesto.ativo ? alvoDoArrasto(gesto, listaItens.current) : null;
+        encerrarArrasto();
+        if (alvo) moverItem(id, alvo);
+      }} onPointerCancel={encerrarArrasto} onLostPointerCapture={encerrarArrasto}
+      onKeyDown={evento => {
+        if (evento.key === 'Escape' && arrasto.current) { encerrarArrasto(); return; }
+        const passo = evento.key === 'ArrowUp' ? -1 : evento.key === 'ArrowDown' ? 1 : 0;
+        if (!passo) return;
+        evento.preventDefault();
+        const vizinho = ordem[ordem.indexOf(id) + passo];
+        if (vizinho) moverItem(id, { id: vizinho, posicao: passo < 0 ? 'antes' : 'depois' });
+      }}><GripVertical size={17} aria-hidden="true" /></button>;
   }
 
-  function renderizarItem(item: ItemOrcamento, indice: number, quantidade: number, grupoId?: string) {
+  function destaque(id: string) {
+    if (id === arrastando) return 'opacity-60';
+    if (destino?.id !== id) return '';
+    if (destino.posicao === 'dentro') return 'ring-2 ring-inset ring-success-ink';
+    return destino.posicao === 'antes' ? 'shadow-[inset_0_2px_var(--success-ink)]' : 'shadow-[inset_0_-2px_var(--success-ink)]';
+  }
+
+  function renderizarItem(item: ItemOrcamento, ordem: string[], grupoId?: string) {
     const detalhe = item.descricaoMaterial ?? item.descricaoTexto.split('\n')[0].replace(/^-\s*/, '');
-    return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+    return <div key={item.id} data-linha-orcamento={item.id} data-peca-do-grupo={grupoId}
+      className={`flex flex-wrap items-center justify-between gap-2 py-3 ${destaque(item.id)}`}>
       <div className="flex min-w-0 flex-1 items-start gap-2">
+        {alcaOrdem(item.id, nomeItem(item), ordem)}
         {!grupoId && <label className="-my-1 flex size-9 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-surface-muted">
           <input type="checkbox" aria-label={`Selecionar ${nomeItem(item)} para agrupar`}
           className="size-5 cursor-pointer accent-primary" checked={marcados.includes(item.id)} onChange={event => {
@@ -131,7 +215,6 @@ export default function ResumoOrcamento({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <PrecoEditavel valor={item.valorTotalItem} aoSalvar={valor => alterarPreco(item.id, valor)} />
-        {controlesOrdem(item.id, nomeItem(item), indice, quantidade, grupoId)}
         <button type="button" onClick={() => abrirModal(item.id)} aria-label="Editar e recalcular item" title="Editar e recalcular item"
           className="mobile-touch-target rounded-full bg-warning-soft p-2.5 text-warning-ink"><Pencil size={16} /></button>
         <button type="button" onClick={() => {
@@ -237,15 +320,18 @@ export default function ResumoOrcamento({
                   <button type="submit" disabled={!nomeGrupo.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
                     <Layers size={15} />Agrupar {selecionados.length} itens
                   </button>
-                </> : <p className="text-xs text-muted">Marque duas ou mais peças para criar um grupo. Dê dois cliques no nome ou preço para editar.</p>}
+                </> : <p className="text-xs text-muted">Arraste pela alça para ordenar ou solte sobre um grupo para incluir a peça. Marque duas ou mais peças para criar um grupo.</p>}
               </form>
-              <div className="max-h-100 divide-y divide-line overflow-y-auto pr-1">
-                {linhas.map((linha, indice) => {
-                  if ('item' in linha) return renderizarItem(linha.item, indice, linhas.length);
+              <div ref={listaItens} className="max-h-100 divide-y divide-line overflow-y-auto pr-1">
+                {linhas.map(linha => {
+                  if ('item' in linha) return renderizarItem(linha.item, idsLinhas);
                   const { grupo, itens: membros } = linha;
                   const aberto = expandidos.includes(grupo.id);
+                  const idsMembros = membros.map(item => item.id);
                   return <div key={grupo.id} className="py-2">
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-muted px-2 py-1.5">
+                    <div data-grupo-orcamento data-linha-orcamento={grupo.id}
+                      className={`flex flex-wrap items-center gap-2 rounded-lg bg-surface-muted px-2 py-1.5 ${destaque(grupo.id)}`}>
+                      {alcaOrdem(grupo.id, grupo.nome, idsLinhas, true)}
                       <button type="button" aria-expanded={aberto} aria-controls={grupo.id} aria-label={`${aberto ? 'Recolher' : 'Expandir'} ${grupo.nome}`}
                         className="rounded p-1.5 hover:bg-surface" onClick={() => abrirGrupo(grupo.id)}><ChevronDown size={18} className={aberto ? 'rotate-180' : ''} /></button>
                       <div className="min-w-0 flex-1">
@@ -253,12 +339,11 @@ export default function ResumoOrcamento({
                         <p className="text-xs text-muted">{membros.length} item(ns)</p>
                       </div>
                       <span className="font-bold text-success-ink">R$ {formatarMoeda(totalItens(membros))}</span>
-                      {controlesOrdem(grupo.id, grupo.nome, indice, linhas.length)}
                       <button type="button" aria-label="Desagrupar itens" title="Desagrupar itens" className="rounded p-1.5 text-muted hover:bg-surface"
                         onClick={() => desagrupar(grupo.id)}><Ungroup size={17} /></button>
                     </div>
                     <div id={grupo.id} hidden={!aberto} className="ml-2 divide-y divide-line border-l border-line pl-2">
-                      {membros.map((item, indice) => renderizarItem(item, indice, membros.length, grupo.id))}
+                      {membros.map(item => renderizarItem(item, idsMembros, grupo.id))}
                     </div>
                   </div>;
                 })}
