@@ -41,10 +41,11 @@ export default function MenuTextosRapidos({ desabilitado, inserir }: {
   }}>
     <button ref={gatilho} type="button" disabled={desabilitado} aria-label="Textos rápidos" title="Textos rápidos"
       aria-expanded={mostrar} aria-controls={mostrar ? id : undefined} onClick={() => setAberto(atual => !atual)}
-      className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-secondary hover:bg-foreground/5 aria-expanded:bg-surface-muted aria-expanded:text-primary-ink disabled:opacity-40">
+      className="flex min-h-11 w-full min-w-11 items-center gap-2 rounded-lg px-2 text-left text-sm text-secondary hover:bg-foreground/5 aria-expanded:bg-surface-muted aria-expanded:text-primary-ink disabled:opacity-40 md:w-auto md:justify-center md:px-0">
       <MessageSquareText size={21} aria-hidden="true" />
+      <span className="md:hidden">Textos rápidos</span>
     </button>
-    {mostrar && <div id={id} ref={painel} tabIndex={-1} role="group" aria-label="Textos rápidos" className="absolute bottom-full -left-12 z-20 mb-2 max-h-[min(60dvh,22rem)] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-xl sm:left-0">
+    {mostrar && <div id={id} ref={painel} tabIndex={-1} role="group" aria-label="Textos rápidos" className="max-h-[min(40dvh,22rem)] overflow-y-auto rounded-xl border border-line bg-surface p-2 md:absolute md:bottom-full md:left-0 md:z-20 md:mb-2 md:max-h-[min(60dvh,22rem)] md:w-64 md:shadow-xl">
       {erro && <p role="alert" className="px-3 py-2 text-sm text-danger-ink">{erro}</p>}
       {!erro && !catalogo && <p role="status" className="px-3 py-2 text-sm text-muted">Carregando textos rápidos…</p>}
       {catalogo?.textos.length === 0 && <p className="px-3 py-2 text-sm text-muted">Nenhum texto rápido cadastrado.</p>}

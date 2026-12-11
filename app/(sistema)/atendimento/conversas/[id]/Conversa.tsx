@@ -32,7 +32,7 @@ function TextoMensagem({ texto }: { texto: string }) {
   return assinatura ? <><strong>{assinatura[1]}</strong>{texto.length > assinatura[0].length && <><br />{texto.slice(assinatura[0].length)}</>}</> : <>{texto}</>;
 }
 
-export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVoltar, onDetalhes, onLida, onAtribuir, onRenomear, onOrcamento, onVenda, onClientes, clientesExpandidos }: {
+export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVoltar, onDetalhes, onLida, onAtribuir, onRenomear, onOrcamento, onVenda, onClientes, clientesExpandidos, menuSistemaVisivel, alternarMenuSistema }: {
   cliente: { id: string; nome: string; telefone: string | null; responsavelId: string | null };
   fotoUrl?: string | null;
   usuario: { id: string; role: string };
@@ -44,10 +44,16 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
   onVenda: () => void;
   onClientes?: () => void;
   clientesExpandidos: boolean;
+  menuSistemaVisivel: boolean;
+  alternarMenuSistema: () => void;
 }) {
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const dialogoFoto = useRef<HTMLDialogElement>(null);
+  const dialogoAcoes = useRef<HTMLDialogElement>(null);
+  const fecharForaAcoes = useCliqueForaModal<HTMLDialogElement>(dialogo => dialogo.close());
+  const [menuCompositor, setMenuCompositor] = useState(false);
+  const areaCompositor = useRef<HTMLDivElement>(null);
   const cliqueForaDaFoto = useCliqueForaModal<HTMLDialogElement>(dialogo => dialogo.close());
   const [fotoExpandida, setFotoExpandida] = useState(false);
   const [fotoIndisponivel, setFotoIndisponivel] = useState<string | null>(null);
@@ -388,6 +394,14 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
     return () => document.removeEventListener('pointerdown', fecharFora);
   }, [menuCliente]);
   useEffect(() => () => buscaEtiquetas.current?.abort(), []);
+  useEffect(() => {
+    if (!menuCompositor) return;
+    function fecharFora(evento: PointerEvent) {
+      if (evento.target instanceof Node && !areaCompositor.current?.contains(evento.target)) setMenuCompositor(false);
+    }
+    document.addEventListener('pointerdown', fecharFora);
+    return () => document.removeEventListener('pointerdown', fecharFora);
+  }, [menuCompositor]);
 
   function fecharMenuCliente() {
     setMenuCliente(null);
@@ -445,8 +459,8 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
     {arrastando && <div role="status" className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-emerald-400 bg-chat-canvas/95 p-6 text-center"><div><Paperclip size={40} className="mx-auto mb-4 text-success-ink" /><p className="text-lg font-semibold">{enviando || gravando || !podeEnviar || arquivo ? 'Aguarde para enviar um arquivo' : `Solte para anexar na conversa com ${cliente.nome}`}</p><p className="mt-2 text-sm text-muted">Um arquivo por vez · até 90 MB</p></div></div>}
     <header ref={cabecalho} onKeyDown={event => {
       if (event.key === 'Escape' && menuCliente) fecharMenuCliente();
-    }} className="relative z-20 flex min-h-[72px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-2 sm:px-6">
-      <div className="flex min-w-0 items-center gap-1 sm:gap-3"><button onClick={onVoltar} aria-label="Voltar aos clientes" className="shrink-0 rounded-lg p-2 hover:bg-foreground/5 md:hidden"><ArrowLeft size={20} /></button>
+    }} className="relative z-20 flex min-h-14 shrink-0 items-center justify-between gap-x-2 gap-y-1 border-b border-line bg-surface px-2 py-1.5 sm:px-6 md:min-h-[72px] md:flex-wrap md:gap-x-3 md:py-2">
+      <div className="flex min-w-0 items-center gap-1 sm:gap-3"><button onClick={onVoltar} aria-label="Voltar aos clientes" className="grid size-10 shrink-0 place-items-center rounded-lg hover:bg-foreground/5 md:hidden"><ArrowLeft size={20} /></button>
         {onClientes && <button type="button" onClick={onClientes} aria-label={clientesExpandidos ? 'Recolher lista de clientes' : 'Abrir lista de clientes'}
           aria-expanded={clientesExpandidos} className="shrink-0 rounded-lg p-2 hover:bg-foreground/5"><Menu size={20} /></button>}
         {fotoUrl ? <button type="button" aria-label={`Ampliar foto de ${cliente.nome}`} onClick={() => {
@@ -476,7 +490,9 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           </div>}
         </div>
       </div>
-      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+      <button type="button" onClick={() => dialogoAcoes.current?.showModal()} aria-label="Ações da conversa" aria-haspopup="dialog"
+        className="grid size-11 shrink-0 place-items-center rounded-lg text-secondary hover:bg-surface-muted md:hidden"><MoreVertical size={21} /></button>
+      <div className="ml-auto hidden min-w-0 flex-wrap items-center justify-end gap-1 md:flex">
         <button type="button" onClick={onOrcamento} aria-label="Orçar" title="Orçar"
           className="flex items-center gap-1 rounded-lg border border-line p-2 text-secondary hover:bg-surface-muted"><Calculator size={17} /><span className="hidden text-xs xl:inline">Orçar</span></button>
         <button type="button" onClick={onVenda} aria-label="Gerar venda" title="Gerar venda"
@@ -521,6 +537,27 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
         <button onClick={sincronizar} disabled={sincronizando} aria-label="Sincronizar histórico" className="rounded-full p-2 text-secondary hover:bg-foreground/5 disabled:opacity-50" title="Buscar histórico recente no WhatsApp"><RefreshCw size={18} className={sincronizando ? 'animate-spin' : ''} /></button>
         <button onClick={onDetalhes} aria-label="Organizar cliente" title="Organizar cliente" className="rounded-full p-2 text-secondary hover:bg-foreground/5"><MoreVertical size={20} /></button>
       </div>
+      <dialog ref={dialogoAcoes} aria-label="Ações da conversa" {...fecharForaAcoes}
+        className="m-auto max-h-[85dvh] w-[min(90vw,24rem)] overflow-y-auto rounded-xl border border-line bg-surface p-3 text-foreground shadow-xl backdrop:bg-black/60">
+        <div className="mb-1 flex items-center justify-between border-b border-line pb-1">
+          <h2 className="px-2 text-sm font-semibold">Ações da conversa</h2>
+          <button type="button" aria-label="Fechar ações" onClick={() => dialogoAcoes.current?.close()} className="rounded-lg p-2 hover:bg-surface-muted"><X size={19} /></button>
+        </div>
+        {[
+          { nome: 'Orçar', Icone: Calculator, acao: onOrcamento },
+          { nome: 'Gerar venda', Icone: ShoppingCart, acao: onVenda },
+          { nome: 'Histórico de pedidos', Icone: History, acao: () => setHistoricoAberto(true) },
+          { nome: 'Etiquetas, responsável e nome', Icone: Tags, acao: onDetalhes },
+          { nome: meuCliente ? 'Desatribuir cliente' : 'Assumir cliente', Icone: meuCliente ? UserMinus : UserPlus, acao: () => void atribuirCliente(), disabled: assumindo },
+          { nome: 'Sincronizar histórico', Icone: RefreshCw, acao: () => void sincronizar(), disabled: sincronizando },
+          { nome: menuSistemaVisivel ? 'Recolher menu do sistema' : 'Mostrar menu do sistema', Icone: Menu, acao: alternarMenuSistema },
+        ].map(({ nome, Icone, acao, disabled }) => <button key={nome} type="button" disabled={disabled} onClick={() => {
+          dialogoAcoes.current?.close();
+          acao();
+        }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-secondary hover:bg-surface-muted disabled:opacity-50">
+          <Icone size={17} aria-hidden="true" />{nome}
+        </button>)}
+      </dialog>
     </header>
     {historicoAberto && <HistoricoPedidos cliente={cliente} fechar={() => setHistoricoAberto(false)} />}
     <dialog ref={dialogoFoto} aria-label={`Foto de ${cliente.nome}`} onClose={() => setFotoExpandida(false)}
@@ -537,7 +574,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           onError={() => setFotoIndisponivel(fotoUrl)} className="mx-auto max-h-[72dvh] w-full rounded-lg object-contain" />
         : <p role="status" className="p-4 text-sm text-muted">Foto indisponível.</p>)}
     </dialog>
-    <div ref={lista} tabIndex={-1} onScroll={e => acompanharRolagem(e.currentTarget)} className="min-h-0 flex-1 overflow-y-auto p-4 sm:px-8 lg:px-12 [scrollbar-width:thin] [scrollbar-color:var(--line-strong)_transparent]" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, var(--chat-dot) 1px, transparent 0)', backgroundSize: '24px 24px' }}>
+    <div ref={lista} tabIndex={-1} onScroll={e => acompanharRolagem(e.currentTarget)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:px-8 lg:px-12 [scrollbar-width:thin] [scrollbar-color:var(--line-strong)_transparent]" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, var(--chat-dot) 1px, transparent 0)', backgroundSize: '24px 24px' }}>
       {!contexto && anteriores && <button onClick={async () => { seguirFim.current = false; try { await atualizar(mensagens[0]?.id); } catch { setErro('Não foi possível carregar mensagens anteriores.'); } }} className="mx-auto mb-5 block rounded-full bg-surface px-4 py-2 text-xs text-secondary shadow-sm">Carregar anteriores</button>}
       {carregando && <p className="p-8 text-center text-sm text-muted">Carregando conversa…</p>}
       {!carregando && !mensagens.length && <div className="mx-auto mt-10 max-w-md rounded-2xl border border-line bg-surface p-6 text-center"><h2 className="font-semibold">Comece a conversa</h2><p className="mt-2 text-sm text-muted">Envie uma mensagem abaixo ou use “Sincronizar histórico” para buscar mensagens recentes do WhatsApp.</p></div>}
@@ -605,7 +642,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
       </button>
     </div>}
     {contexto && <p className="shrink-0 bg-surface-muted px-4 py-2 text-xs text-secondary">Trecho da mensagem citada</p>}
-    <footer className="shrink-0 border-t border-line bg-surface p-3 sm:px-5">
+    <footer className="shrink-0 border-t border-line bg-surface px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:p-3 md:px-5">
       {localizando && <p role="status" className="mb-2 text-xs text-success-ink">Localizando mensagem…</p>}
       {progressoAnexo && <p role="status" className="mb-2 text-sm text-success-ink">{progressoAnexo}</p>}
       {erro && <p role="alert" className="mb-2 text-sm text-danger-ink">{erro}</p>}
@@ -617,15 +654,39 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
       {!podeEnviar && !carregando ? <p className="p-3 text-center text-sm text-secondary">Não foi possível habilitar o envio. {erro ? 'Confira o aviso acima.' : 'Atualize a conversa e verifique seu acesso.'}</p> : <form onSubmit={enviar}>
         {arquivo && <div className="mb-2 flex items-center gap-3 text-xs"><span className="truncate">{arquivo.name}</span><button type="button" disabled={enviando} onClick={() => { setArquivo(null); setVoz(false); pedido.current = null; if (upload.current) upload.current.value = ''; }} className="text-danger-ink">Remover</button></div>}
         {previewAudio && <audio aria-label="Ouvir áudio antes de enviar" controls src={previewAudio} className="mb-3 h-10 w-full max-w-sm" />}
-        <div className="flex flex-wrap items-end gap-2"><label className="cursor-pointer rounded-lg p-3 text-secondary hover:bg-foreground/5" title="Anexar imagem, vídeo, áudio ou PDF"><Paperclip size={22} /><span className="sr-only">Anexar arquivo</span>
-          <input ref={upload} type="file" disabled={enviando || gravando || !podeEnviar} className="sr-only" accept="image/jpeg,image/png,image/webp,image/gif,audio/ogg,audio/mpeg,audio/mp4,audio/wav,audio/webm,video/mp4,video/webm,video/quicktime,application/pdf" onChange={e => { const file = e.target.files?.[0]; if (file && file.size > 90 * 1024 * 1024) { setErro('O arquivo deve ter até 90 MB.'); e.target.value = ''; return; } setArquivo(file ?? null); setVoz(false); pedido.current = null; }} /></label>
-          <MenuTextosRapidos desabilitado={enviando || gravando || !podeEnviar} inserir={inserirTextoRapido} />
+        <div className="flex items-end gap-1.5 md:gap-2">
+          <div ref={areaCompositor} className="relative shrink-0 md:contents" onKeyDown={event => {
+            if (event.key === 'Escape' && !event.defaultPrevented && menuCompositor) {
+              setMenuCompositor(false);
+              areaCompositor.current?.querySelector('button')?.focus();
+            }
+          }}>
+            <button type="button" aria-label="Anexos e textos rápidos" aria-expanded={menuCompositor}
+              className="grid size-11 place-items-center rounded-lg text-secondary hover:bg-surface-muted disabled:opacity-40 md:hidden"
+              disabled={enviando || gravando || !podeEnviar} onClick={() => setMenuCompositor(atual => !atual)}><MoreVertical size={21} /></button>
+            <div className={`${menuCompositor && !gravando ? 'grid' : 'hidden'} absolute bottom-full left-0 z-30 mb-2 w-64 max-w-[calc(100vw-1rem)] gap-1 rounded-xl border border-line bg-surface p-2 shadow-xl md:contents`}>
+              <button type="button" disabled={enviando || gravando || !podeEnviar} onClick={() => {
+                upload.current?.click();
+                setMenuCompositor(false);
+              }} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-left text-sm text-secondary hover:bg-foreground/5 disabled:opacity-40 md:p-3" aria-label="Anexar arquivo" title="Anexar arquivo">
+                <Paperclip size={22} /><span className="md:hidden">Anexar arquivo</span>
+              </button>
+              <MenuTextosRapidos desabilitado={enviando || gravando || !podeEnviar} inserir={valor => {
+                setMenuCompositor(false);
+                inserirTextoRapido(valor);
+              }} />
+            </div>
+          </div>
+          <input ref={upload} type="file" disabled={enviando || gravando || !podeEnviar} hidden accept="image/jpeg,image/png,image/webp,image/gif,audio/ogg,audio/mpeg,audio/mp4,audio/wav,audio/webm,video/mp4,video/webm,video/quicktime,application/pdf" onChange={e => { const file = e.target.files?.[0]; if (file && file.size > 90 * 1024 * 1024) { setErro('O arquivo deve ter até 90 MB.'); e.target.value = ''; return; } setArquivo(file ?? null); setVoz(false); pedido.current = null; }} />
           <textarea ref={entradaTexto} hidden={gravando} value={texto} onChange={e => { setTexto(e.target.value); pedido.current = null; }} onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) e.currentTarget.form?.requestSubmit(); }
           }} disabled={enviando || gravando || !podeEnviar} maxLength={LIMITE_TEXTO} rows={1} aria-label="Mensagem" placeholder="Digite sua mensagem…" className="min-w-0 flex-1 resize-none rounded-lg border border-transparent bg-surface-muted p-3 text-sm leading-5 text-foreground outline-none placeholder:text-muted focus:border-emerald-600" />
-          <GravarAudio disabled={enviando || !podeEnviar || !!arquivo} onArquivo={file => { setArquivo(file); setVoz(true); pedido.current = null; }} onGravando={setGravando} onErro={setErro} />
-          <button type="submit" disabled={enviando || gravando || !podeEnviar || (!texto.trim() && !arquivo)} className="flex items-center gap-2 rounded-full bg-chat-action px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"><Send size={18} /><span className="hidden sm:inline">{enviando ? 'Salvando…' : 'Enviar'}</span><span className="sr-only sm:hidden">Enviar</span></button>
-        </div><p className="mt-1 text-[10px] text-muted">Enter envia · Shift + Enter quebra linha · Ctrl + V ou arraste para anexar; confirme o envio quando terminar (até 90 MB).</p>
+          <div className={`${gravando || (!texto.trim() && !arquivo) ? 'contents' : 'hidden'} md:contents`}>
+            <GravarAudio disabled={enviando || !podeEnviar || !!arquivo} onArquivo={file => { setArquivo(file); setVoz(true); pedido.current = null; }} onGravando={setGravando} onErro={setErro} />
+          </div>
+          <button type="submit" disabled={enviando || gravando || !podeEnviar || (!texto.trim() && !arquivo)}
+            className={`${!gravando && (texto.trim() || arquivo) ? 'flex' : 'hidden'} size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-chat-action text-sm font-semibold text-white disabled:opacity-40 md:flex md:h-auto md:w-auto md:px-4 md:py-3`}><Send size={18} /><span className="sr-only md:not-sr-only">{enviando ? 'Salvando…' : 'Enviar'}</span></button>
+        </div><p className="mt-1 hidden text-[10px] text-muted md:block">Enter envia · Shift + Enter quebra linha · Ctrl + V ou arraste para anexar; confirme o envio quando terminar (até 90 MB).</p>
       </form>}
     </footer>
   </section>;

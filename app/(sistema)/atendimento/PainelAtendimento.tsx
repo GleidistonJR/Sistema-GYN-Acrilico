@@ -46,6 +46,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const [etiquetas, setEtiquetas] = useState(etiquetasIniciais);
   const [selecionado, setSelecionado] = useState<Cliente | null>(null);
   const [painelComercial, setPainelComercial] = useState<'orcamento' | 'venda' | null>(null);
+  const [menuSistema, setMenuSistema] = useState(false);
   const [listaExpandida, setListaExpandida] = useState(false);
   const [orcamentoIniciado, setOrcamentoIniciado] = useState(false);
   const [venda, setVenda] = useState<{ itens: ItemOrcamento[]; comprador: Comprador; versao: number } | null>(null);
@@ -338,7 +339,8 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     setModal('detalhes');
   }
 
-  return <div className="flex h-[calc(100dvh-4rem)] min-h-0 overflow-hidden bg-background text-foreground">
+  return <div data-atendimento data-menu-sistema-recolhido={selecionado && !menuSistema ? '' : undefined}
+    className="flex h-full min-h-0 overflow-hidden bg-background text-foreground">
     <aside aria-label="Lista de clientes" className={`${!selecionado ? 'flex' : painelComercial ? listaExpandida ? 'hidden lg:flex' : 'hidden' : 'hidden md:flex'} w-full shrink-0 flex-col border-r border-line bg-background md:w-[320px] lg:w-[360px] xl:w-[390px]`}>
       <div className="flex h-[72px] shrink-0 items-center justify-between px-5"><h1 className="text-xl font-semibold tracking-tight">Atendimento</h1>
         <div className="flex items-center gap-2"><span title={online ? 'Atualização em tempo real ativa' : 'Reconectando atualização automática'} className={`size-2 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} aria-label={online ? 'Tempo real ativo' : 'Reconectando'} />
@@ -471,10 +473,10 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     <main className={`${painelComercial ? 'hidden lg:flex' : selecionado ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>
       {selecionado ? <Conversa key={selecionado.id} cliente={selecionado} fotoUrl={fotos[selecionado.id]} usuario={usuario}
         operadores={responsaveis} onAtribuir={alterarResponsabilidade} onRenomear={nome => atualizarNome(selecionado.id, nome)}
-        onVoltar={() => escolher(null)} onDetalhes={() => abrirDetalhes(selecionado.id)} onLida={marcarLida}
+        onVoltar={() => { setMenuSistema(false); escolher(null); }} onDetalhes={() => abrirDetalhes(selecionado.id)} onLida={marcarLida}
         onOrcamento={abrirOrcamento} onVenda={() => abrirVenda()}
         onClientes={painelComercial ? () => setListaExpandida(atual => !atual) : undefined}
-        clientesExpandidos={listaExpandida} /> : <div className="flex h-full flex-col items-center justify-center border-b-4 border-chat-action bg-surface-soft p-8 text-center"><div className="mb-6 rounded-full bg-surface-muted p-7"><MessageCircle size={56} strokeWidth={1.2} className="text-chat-action" /></div><h2 className="text-2xl font-light text-foreground">Suas conversas, em um só lugar</h2><p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">Selecione um cliente à esquerda para conversar.<br />A bolinha verde indica mensagens ainda não visualizadas.</p></div>}
+        clientesExpandidos={listaExpandida} menuSistemaVisivel={menuSistema} alternarMenuSistema={() => setMenuSistema(atual => !atual)} /> : <div className="flex h-full flex-col items-center justify-center border-b-4 border-chat-action bg-surface-soft p-8 text-center"><div className="mb-6 rounded-full bg-surface-muted p-7"><MessageCircle size={56} strokeWidth={1.2} className="text-chat-action" /></div><h2 className="text-2xl font-light text-foreground">Suas conversas, em um só lugar</h2><p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">Selecione um cliente à esquerda para conversar.<br />A bolinha verde indica mensagens ainda não visualizadas.</p></div>}
     </main>
     {selecionado && comprador && (orcamentoIniciado || venda) && <section key={selecionado.id} aria-label="Orçamento e venda" data-painel-comercial
       className={`${painelComercial ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col border-l border-line bg-surface`}>

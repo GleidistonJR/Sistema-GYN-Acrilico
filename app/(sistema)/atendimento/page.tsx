@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_ATENDIMENTO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
@@ -7,6 +7,7 @@ import PainelAtendimento from './PainelAtendimento';
 import { apelidoEfetivo } from '@/lib/whatsapp/assinatura.mjs';
 
 export const metadata: Metadata = { title: 'Atendimento' };
+export const viewport: Viewport = { interactiveWidget: 'resizes-content' };
 
 export default async function Atendimento({ searchParams }: {
   searchParams: Promise<{ fila?: string; cliente?: string; carteira?: string | string[]; etiqueta?: string | string[]; responsavel?: string; modo?: string }>;

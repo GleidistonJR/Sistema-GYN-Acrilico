@@ -182,7 +182,26 @@ body {
   overscroll-behavior: contain;
 }
 
+.sistema-layout:has(> .sistema-conteudo > [data-atendimento]) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: clip;
+}
+
+.sistema-layout:has(> .sistema-conteudo > [data-atendimento]) > header {
+  flex-shrink: 0;
+}
+
+.sistema-conteudo:has(> [data-atendimento]) {
+  min-height: 0;
+  flex: 1;
+}
+
 @media screen and (max-width: 767px) {
+  .sistema-layout:has(> .sistema-conteudo > [data-menu-sistema-recolhido]) > header {
+    display: none;
+  }
   input:not([type="checkbox"]):not([type="radio"]), select, textarea {
     min-width: 0;
     max-width: 100%;
