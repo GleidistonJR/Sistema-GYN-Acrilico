@@ -1,10 +1,10 @@
 import { PrismaClient } from '@prisma/client';
-import { pedidoDoCartao } from '../lib/integracoes/pedidosCliente.mjs';
+import { indexarTelefonesLocais, pedidoDoCartao } from '../lib/integracoes/pedidosCliente.mjs';
 
 const { TRELLO_API_KEY: chave, TRELLO_TOKEN: token, TRELLO_LISTA_PEDIDOS: lista } = process.env;
 if (!chave || !token || !/^[a-f0-9]{24}$/i.test(lista ?? '')) throw new Error('Integração do Trello indisponível.');
 const aplicar = process.argv.includes('--aplicar');
-const prisma = aplicar ? new PrismaClient() : null;
+const prisma = new PrismaClient();
 
 async function ler(caminho) {
   const resposta = await fetch('https://api.trello.com/1' + caminho, {
@@ -20,7 +20,7 @@ const { idBoard } = await ler(`/lists/${lista}?fields=idBoard`);
 if (!/^[a-f0-9]{24}$/i.test(idBoard)) throw new Error('Quadro de pedidos inválido.');
 const contagem = { cartoes: 0, vinculaveis: 0, novos: 0 };
 
-async function importarIntervalo(inicio, fim) {
+async function importarIntervalo(inicio, fim, contatosLocais) {
   const parametros = new URLSearchParams({
     fields: 'id,name,desc,shortUrl', limit: '1000',
     since: new Date(inicio - 1000).toISOString(), before: new Date(fim).toISOString(),
@@ -33,27 +33,28 @@ async function importarIntervalo(inicio, fim) {
   if (cartoes.length >= 1000) {
     const meio = Math.floor((inicio + fim) / 2000) * 1000;
     if (meio <= inicio) throw new Error('Intervalo do Trello excedeu o limite de cartões.');
-    await importarIntervalo(meio, fim);
-    await importarIntervalo(inicio, meio);
+    await importarIntervalo(meio, fim, contatosLocais);
+    await importarIntervalo(inicio, meio, contatosLocais);
     return;
   }
   const noPeriodo = cartoes.filter(c => dataDoId(c.id) >= inicio && dataDoId(c.id) < fim);
   const pedidos = noPeriodo.flatMap(c => {
-    const pedido = pedidoDoCartao(c);
+    const pedido = pedidoDoCartao(c, undefined, contatosLocais);
     return pedido ? [pedido] : [];
   });
   contagem.cartoes += noPeriodo.length;
   contagem.vinculaveis += pedidos.length;
-  if (prisma && pedidos.length) {
+  if (aplicar && pedidos.length) {
     const { count } = await prisma.pedidoCliente.createMany({ data: pedidos, skipDuplicates: true });
     contagem.novos += count;
   }
 }
 
 try {
+  const contatos = await prisma.cliente.findMany({ where: { telefone: { not: null } }, select: { id: true, telefone: true } });
   const fim = Math.ceil(Date.now() / 1000) * 1000 + 1000;
-  await importarIntervalo(Date.UTC(2010, 0, 1), fim);
+  await importarIntervalo(Date.UTC(2010, 0, 1), fim, indexarTelefonesLocais(contatos));
   console.log(JSON.stringify(contagem));
 } finally {
-  await prisma?.$disconnect();
+  await prisma.$disconnect();
 }
