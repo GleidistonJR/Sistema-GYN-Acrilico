@@ -342,13 +342,16 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   return <div data-atendimento data-menu-sistema-recolhido={selecionado && !menuSistema ? '' : undefined}
     className="flex h-full min-h-0 overflow-hidden bg-background text-foreground">
     <aside aria-label="Lista de clientes" className={`${!selecionado ? 'flex' : painelComercial ? listaExpandida ? 'hidden lg:flex' : 'hidden' : 'hidden md:flex'} w-full shrink-0 flex-col border-r border-line bg-background md:w-[320px] lg:w-[360px] xl:w-[390px]`}>
-      <div className="flex h-[72px] shrink-0 items-center justify-between px-5"><h1 className="text-xl font-semibold tracking-tight">Atendimento</h1>
-        <div className="flex items-center gap-2"><span title={online ? 'Atualização em tempo real ativa' : 'Reconectando atualização automática'} className={`size-2 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} aria-label={online ? 'Tempo real ativo' : 'Reconectando'} />
-          <button onClick={() => setModal('cliente')} title="Novo cliente" aria-label="Novo cliente" className="rounded-full bg-chat-action p-2 text-white hover:bg-emerald-800"><Plus size={20} /></button></div>
-      </div>
-      <div className="space-y-3 px-4 pb-4">
-        <button onClick={() => setModal('apelido')} aria-label="Meu apelido" className="max-w-full truncate text-left text-xs text-success-ink hover:underline">Meu apelido: {usuario.apelido || 'Atendimento'}</button>
-        <label className="flex items-center gap-3 rounded-lg bg-surface px-3 py-2.5 text-muted"><Search size={17} /><input aria-label="Buscar cliente por nome, telefone ou pedido" value={busca} onChange={e => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar nome, telefone ou pedido" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted" /></label>
+      <h1 className="sr-only">Atendimento</h1>
+      <div className="space-y-2 px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <button onClick={() => setModal('apelido')} aria-label="Meu apelido" className="min-w-0 truncate text-left text-xs text-success-ink hover:underline">Meu apelido: {usuario.apelido || 'Atendimento'}</button>
+          <span role="img" title={online ? 'Atualização em tempo real ativa' : 'Reconectando atualização automática'} className={`mr-1 size-2 shrink-0 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} aria-label={online ? 'Tempo real ativo' : 'Reconectando'} />
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-surface px-3 py-2.5 text-muted"><Search size={17} className="shrink-0" /><input aria-label="Buscar cliente por nome, telefone ou pedido" value={busca} onChange={e => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar nome, telefone ou pedido" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted" /></label>
+          <button type="button" onClick={() => setModal('cliente')} title="Novo cliente" aria-label="Novo cliente" className="grid size-11 shrink-0 place-items-center rounded-full bg-chat-action text-white hover:bg-emerald-800"><Plus size={20} /></button>
+        </div>
         <details ref={menuFiltros} className="group relative" onKeyDown={event => {
           if (event.key !== 'Escape' || !event.currentTarget.open) return;
           event.currentTarget.open = false;
