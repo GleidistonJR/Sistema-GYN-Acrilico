@@ -36,9 +36,11 @@ function Dialogo({ titulo, fechar, children }: { titulo: string; fechar: () => v
   </dialog>;
 }
 
-export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciais, responsaveis, carteirasIniciais, clienteInicial, etiquetasSelecionadas }: {
+type ModoFiltro = 'somar' | 'cruzar';
+
+export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciais, responsaveis, carteirasIniciais, clienteInicial, etiquetasSelecionadas, modoInicial }: {
   usuario: { id: string; role: string; apelido?: string }; etiquetas: Etiqueta[]; responsaveis: { id: string; nome: string }[];
-  carteirasIniciais: string[]; clienteInicial?: string; etiquetasSelecionadas: string[];
+  carteirasIniciais: string[]; clienteInicial?: string; etiquetasSelecionadas: string[]; modoInicial: ModoFiltro;
 }) {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [etiquetas, setEtiquetas] = useState(etiquetasIniciais);
@@ -51,6 +53,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const [busca, setBusca] = useState('');
   const [carteirasAtivas, setCarteirasAtivas] = useState(carteirasIniciais);
   const [etiquetasAtivas, setEtiquetasAtivas] = useState(etiquetasSelecionadas);
+  const [modo, setModo] = useState(modoInicial);
   const [filtrosProntos, setFiltrosProntos] = useState(false);
   const menuFiltros = useRef<HTMLDetailsElement>(null);
   const [pagina, setPagina] = useState(1);
@@ -82,11 +85,12 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     { id: 'meus', nome: 'Meus clientes' },
     { id: 'todos', nome: 'Todos os clientes' },
   ];
-  const resumoFiltros = [
+  const resumoCarteiras = [
     ...carteiras.filter(item => carteirasAtivas.includes(item.id)),
-    ...etiquetas.filter(item => etiquetasAtivas.includes(item.id)),
     ...responsaveis.filter(item => carteirasAtivas.includes(item.id)),
   ].map(item => item.nome).join(' + ');
+  const resumoEtiquetas = etiquetas.filter(item => etiquetasAtivas.includes(item.id)).map(item => item.nome).join(' + ');
+  const resumoFiltros = [resumoCarteiras, resumoEtiquetas].filter(Boolean).join(modo === 'cruzar' ? ' com ' : ' + ');
 
   useEffect(() => {
     function fecharAoClicarFora(event: PointerEvent) {
@@ -172,20 +176,22 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     window.dispatchEvent(new Event('atendimento:atualizar'));
   }
   const marcarLida = useCallback((id: string) => setClientes(atuais => atuais.map(c => c.id === id ? { ...c, naoLida: false } : c)), []);
-  const mudarFiltros = useCallback((carteiras: string[], etiquetas: string[]) => {
+  const mudarFiltros = useCallback((carteiras: string[], etiquetas: string[], modo: ModoFiltro) => {
     setCarteirasAtivas(carteiras);
     setEtiquetasAtivas(etiquetas);
+    setModo(modo);
     setPagina(1);
     const url = new URL(window.location.href);
     url.searchParams.delete('fila');
     url.searchParams.delete('responsavel');
     url.searchParams.delete('carteira');
     url.searchParams.delete('etiqueta');
+    url.searchParams.set('modo', modo);
     for (const id of carteiras.length ? carteiras : ['']) url.searchParams.append('carteira', id);
     for (const id of etiquetas) url.searchParams.append('etiqueta', id);
     window.history.replaceState(null, '', url);
     try {
-      localStorage.setItem(chaveFiltros, JSON.stringify({ carteiras, etiquetas }));
+      localStorage.setItem(chaveFiltros, JSON.stringify({ carteiras, etiquetas, modo }));
     } catch {
       // A seleção continua disponível na URL quando o navegador bloqueia o armazenamento.
     }
@@ -195,14 +201,14 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     if (filtrosProntos) return;
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams(window.location.search);
-      const temFiltrosNaUrl = ['fila', 'carteira', 'responsavel', 'etiqueta'].some(chave => params.has(chave));
+      const temFiltrosNaUrl = ['fila', 'carteira', 'responsavel', 'etiqueta', 'modo'].some(chave => params.has(chave));
       if (!temFiltrosNaUrl) {
         try {
           const salvos = JSON.parse(localStorage.getItem(chaveFiltros) ?? 'null');
           if (Array.isArray(salvos?.carteiras) && Array.isArray(salvos?.etiquetas)) {
             const carteirasValidas = salvos.carteiras.filter((id: unknown) => id === 'meus' || id === 'todos' || responsaveis.some(pessoa => pessoa.id === id));
             const etiquetasValidas = salvos.etiquetas.filter((id: unknown) => etiquetasIniciais.some(etiqueta => etiqueta.id === id));
-            mudarFiltros(carteirasValidas, etiquetasValidas);
+            mudarFiltros(carteirasValidas, etiquetasValidas, salvos.modo === 'cruzar' ? 'cruzar' : 'somar');
           }
         } catch {
           // O filtro inicial segue disponível se a preferência não puder ser lida.
@@ -214,14 +220,14 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   }, [chaveFiltros, etiquetasIniciais, filtrosProntos, mudarFiltros, responsaveis]);
 
   const carregar = useCallback(async () => {
-    const key = JSON.stringify([carteirasAtivas, busca, etiquetasAtivas, pagina]);
+    const key = JSON.stringify([carteirasAtivas, busca, etiquetasAtivas, pagina, modo]);
     if (busy.current === key) { pending.current = true; return; }
     busy.current = key;
     const version = ++requestId.current;
     abort.current?.abort();
     const controller = new AbortController(); abort.current = controller;
     try {
-      const params = new URLSearchParams({ busca, pagina: String(pagina), fixados: '1', buscarPedido: '1' });
+      const params = new URLSearchParams({ busca, pagina: String(pagina), fixados: '1', buscarPedido: '1', modo });
       for (const id of carteirasAtivas.length ? carteirasAtivas : ['']) params.append('carteira', id);
       for (const id of etiquetasAtivas) params.append('etiqueta', id);
       const response = await fetch('/api/atendimento/clientes?' + params, { cache: 'no-store', signal: controller.signal });
@@ -232,7 +238,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
       setEtiquetas(catalogo);
       const etiquetasValidas = etiquetasAtivas.filter(id => catalogo.some(item => item.id === id));
       if (etiquetasValidas.length !== etiquetasAtivas.length) {
-        mudarFiltros(carteirasAtivas, etiquetasValidas);
+        mudarFiltros(carteirasAtivas, etiquetasValidas, modo);
         return;
       }
       setClientes(data.clientes); setMais(data.temMais); setErro('');
@@ -255,7 +261,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
       }
     } catch (error) { if (!controller.signal.aborted) setErro(error instanceof Error ? error.message : 'Falha na atualização.'); }
     finally { if (version === requestId.current) { busy.current = null; setCarregando(false); if (pending.current) { pending.current = false; void carregar(); } } }
-  }, [carteirasAtivas, busca, etiquetasAtivas, pagina, escolher, selectedId, mudarFiltros]);
+  }, [carteirasAtivas, busca, etiquetasAtivas, pagina, modo, escolher, selectedId, mudarFiltros]);
 
   async function organizarFixados(id: string, acao: 'fixar' | 'desafixar' | 'antes' | 'depois', alvo?: string) {
     if (fixacaoEmCurso.current) return;
@@ -351,24 +357,40 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
             <ChevronDown size={16} className="shrink-0 text-muted group-open:rotate-180" />
           </summary>
           <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-[min(22rem,50dvh)] space-y-3 overflow-y-auto rounded-lg border border-line bg-surface p-2 text-sm shadow-lg">
+            <fieldset className="space-y-1 border-b border-line pb-2">
+              <legend className="px-2 text-xs font-semibold text-muted">Combinar filtros</legend>
+              <div className="grid grid-cols-2 gap-1 px-1">
+                <label className={opcaoFiltro}>
+                  <input type="radio" name="modo-filtro-atendimento" checked={modo === 'somar'} onChange={() => mudarFiltros(carteirasAtivas, etiquetasAtivas, 'somar')} className="accent-emerald-600" />
+                  Somar resultados
+                </label>
+                <label className={opcaoFiltro}>
+                  <input type="radio" name="modo-filtro-atendimento" checked={modo === 'cruzar'} onChange={() => mudarFiltros(carteirasAtivas, etiquetasAtivas, 'cruzar')} className="accent-emerald-600" />
+                  Cruzar com etiquetas
+                </label>
+              </div>
+              <p className="px-2 text-xs text-muted">{modo === 'somar'
+                ? 'Mostra os clientes da carteira, dos responsáveis ou das etiquetas selecionadas.'
+                : 'Mostra apenas os clientes da carteira ou dos responsáveis com alguma das etiquetas selecionadas.'}</p>
+            </fieldset>
             <fieldset>
               <legend className="px-2 text-xs font-semibold text-muted">Carteira</legend>
               {carteiras.map(carteira => <label key={carteira.id} className={opcaoFiltro}>
-                <input type="checkbox" checked={carteirasAtivas.includes(carteira.id)} onChange={() => mudarFiltros(alternarSelecao(carteirasAtivas, carteira.id), etiquetasAtivas)} className="accent-emerald-600" />
+                <input type="checkbox" checked={carteirasAtivas.includes(carteira.id)} onChange={() => mudarFiltros(alternarSelecao(carteirasAtivas, carteira.id), etiquetasAtivas, modo)} className="accent-emerald-600" />
                 {carteira.nome}
               </label>)}
             </fieldset>
             {etiquetas.length > 0 && <fieldset>
               <legend className="px-2 text-xs font-semibold text-muted">Etiquetas</legend>
               {etiquetas.map(item => <label key={item.id} className={opcaoFiltro}>
-                <input type="checkbox" checked={etiquetasAtivas.includes(item.id)} onChange={() => mudarFiltros(carteirasAtivas, alternarSelecao(etiquetasAtivas, item.id))} className="accent-emerald-600" />
+                <input type="checkbox" checked={etiquetasAtivas.includes(item.id)} onChange={() => mudarFiltros(carteirasAtivas, alternarSelecao(etiquetasAtivas, item.id), modo)} className="accent-emerald-600" />
                 {item.nome}
               </label>)}
             </fieldset>}
             {responsaveis.length > 0 && <fieldset>
               <legend className="px-2 text-xs font-semibold text-muted">Responsável</legend>
               {responsaveis.map(pessoa => <label key={pessoa.id} className={opcaoFiltro}>
-                <input type="checkbox" checked={carteirasAtivas.includes(pessoa.id)} onChange={() => mudarFiltros(alternarSelecao(carteirasAtivas, pessoa.id), etiquetasAtivas)} className="accent-emerald-600" />
+                <input type="checkbox" checked={carteirasAtivas.includes(pessoa.id)} onChange={() => mudarFiltros(alternarSelecao(carteirasAtivas, pessoa.id), etiquetasAtivas, modo)} className="accent-emerald-600" />
                 {pessoa.nome}
               </label>)}
             </fieldset>}

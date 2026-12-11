@@ -16,6 +16,7 @@ export async function GET(request: Request) {
   const fila = params.get('fila') || 'meus';
   const responsavel = fila === 'todos' ? (params.get('responsavel') || '').slice(0, 100) : '';
   const cumulativo = params.has('carteira');
+  const cruzar = params.get('modo') === 'cruzar';
   const carteiras = params.getAll('carteira').filter(id => id && id.length <= 100);
   const etiquetasSelecionadas = params.getAll('etiqueta').filter(id => id && id.length <= 100);
   const exibirFixadosSempre = params.get('fixados') === '1';
@@ -39,15 +40,16 @@ export async function GET(request: Request) {
   )`;
   const search = busca ? Prisma.sql`AND (c.nome ILIKE ${pattern} OR c.telefone LIKE ${telefoneBusca ? '%' + telefoneBusca + '%' : pattern})` : Prisma.empty;
   const tag = etiqueta ? Prisma.sql`AND EXISTS (SELECT 1 FROM "ClienteEtiqueta" e WHERE e."clienteId" = c.id AND e."etiquetaId" = ${etiqueta})` : Prisma.empty;
-  const responsaveis = carteiras.map(id => id === 'meus' ? usuario.id : id);
+  const todos = carteiras.includes('todos');
+  const responsaveis = carteiras.filter(id => id !== 'todos').map(id => id === 'meus' ? usuario.id : id);
   const origens = [];
-  if (responsaveis.length) origens.push(Prisma.sql`c."responsavelId" IN (${Prisma.join(responsaveis)})`);
+  if (todos) origens.push(Prisma.sql`TRUE`);
+  else if (responsaveis.length) origens.push(Prisma.sql`c."responsavelId" IN (${Prisma.join(responsaveis)})`);
   if (etiquetasSelecionadas.length) origens.push(Prisma.sql`EXISTS (
     SELECT 1 FROM "ClienteEtiqueta" e WHERE e."clienteId" = c.id AND e."etiquetaId" IN (${Prisma.join(etiquetasSelecionadas)})
   )`);
   const scope = !cumulativo ? Prisma.sql`${scopeLegado} ${tag}`
-    : carteiras.includes('todos') ? Prisma.sql`TRUE`
-    : origens.length ? Prisma.sql`(${Prisma.join(origens, ' OR ')})` : Prisma.sql`FALSE`;
+    : origens.length ? Prisma.sql`(${Prisma.join(origens, cruzar ? ' AND ' : ' OR ')})` : Prisma.sql`FALSE`;
   const visivel = Prisma.sql`(c."conversaExcluidaEm" IS NULL OR c."ultimaMensagemEm" IS NOT NULL)`;
   const [clientes, etiquetas] = await Promise.all([
     prisma.$queryRaw<Array<{ id: string; nome: string; telefone: string | null; responsavelId: string | null; naoLida: boolean; responsavelNome: string | null; fixado: boolean }>>(Prisma.sql`

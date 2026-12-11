@@ -9,7 +9,7 @@ import { apelidoEfetivo } from '@/lib/whatsapp/assinatura.mjs';
 export const metadata: Metadata = { title: 'Atendimento' };
 
 export default async function Atendimento({ searchParams }: {
-  searchParams: Promise<{ fila?: string; cliente?: string; carteira?: string | string[]; etiqueta?: string | string[]; responsavel?: string }>;
+  searchParams: Promise<{ fila?: string; cliente?: string; carteira?: string | string[]; etiqueta?: string | string[]; responsavel?: string; modo?: string }>;
 }) {
   const usuario = await exigirUsuario(PERFIS_ATENDIMENTO);
   const params = await searchParams;
@@ -25,5 +25,5 @@ export default async function Atendimento({ searchParams }: {
     .filter(id => id === 'meus' || id === 'todos' || responsaveis.some(pessoa => pessoa.id === id));
   const etiquetasSelecionadas = [params.etiqueta ?? ''].flat()
     .filter(id => etiquetas.some(etiqueta => etiqueta.id === id));
-  return <PainelAtendimento usuario={{ id: usuario.id, role: usuario.role, apelido: apelidoEfetivo(usuario) }} etiquetas={etiquetas} responsaveis={responsaveis} carteirasIniciais={carteirasIniciais} clienteInicial={params.cliente?.slice(0, 100)} etiquetasSelecionadas={etiquetasSelecionadas} />;
+  return <PainelAtendimento usuario={{ id: usuario.id, role: usuario.role, apelido: apelidoEfetivo(usuario) }} etiquetas={etiquetas} responsaveis={responsaveis} carteirasIniciais={carteirasIniciais} clienteInicial={params.cliente?.slice(0, 100)} etiquetasSelecionadas={etiquetasSelecionadas} modoInicial={params.modo === 'cruzar' ? 'cruzar' : 'somar'} />;
 }
