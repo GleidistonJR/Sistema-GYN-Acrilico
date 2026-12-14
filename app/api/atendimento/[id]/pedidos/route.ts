@@ -59,7 +59,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   });
   if (query.get('situacao') === '1') {
     try {
-      return Response.json({ situacoes: registros.length ? await situacaoPedidosTrello(registros.slice(0, 30)) : {} }, { headers: privado });
+      const cartoes = registros.slice(0, 30).filter(pedido => !pedido.cartao.startsWith('blingVenda'));
+      return Response.json({ situacoes: cartoes.length ? await situacaoPedidosTrello(cartoes) : {} }, { headers: privado });
     } catch {
       return Response.json({ erro: 'Colunas do Trello indisponíveis no momento.' }, { status: 502, headers: privado });
     }

@@ -22,7 +22,8 @@ export function mascararTelefone(valor: string) {
 export function exibirTelefone(valor: string) {
   const digitos = valor.replace(/\D/g, '');
   const nacional = digitos.replace(/^55(?=\d{10,11}$)/, '');
-  if (valor.trim().startsWith('+') && nacional === digitos) return valor;
+  if (valor.trim().startsWith('+') && nacional === digitos
+    && !/^[1-9]\d(?:[2-9]\d{7}|9\d{8})$/.test(nacional)) return valor;
   return /^\d{10,11}$/.test(nacional) ? formatarDigitosNacionais(completarCelular(nacional)) : valor;
 }
 

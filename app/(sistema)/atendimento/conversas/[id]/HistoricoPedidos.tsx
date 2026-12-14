@@ -141,6 +141,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
       {erroVinculo && <p role="alert" className="text-sm text-danger-ink">{erroVinculo}</p>}
       {!!atual?.pedidos.length && <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {atual.pedidos.map(pedido => {
+          const somenteBling = pedido.cartao.startsWith('blingVenda');
           const situacao = situacoesAtuais?.itens?.[pedido.cartao];
           return <li key={pedido.cartao}>
           <details className="group">
@@ -149,21 +150,22 @@ export default function HistoricoPedidos({ cliente, fechar }: {
               <p className="break-words text-sm font-semibold">{pedido.titulo}</p>
               {pedido.resumo && <p className="break-words text-sm text-muted">{pedido.resumo}</p>}
               <time dateTime={pedido.criadoEm} className="block text-xs text-muted">{data.format(new Date(pedido.criadoEm))}</time>
-              <ColunasPedido situacao={situacao} carregando={!situacoesAtuais} />
+              {somenteBling ? <p className="text-xs text-muted">Pedido do Bling</p>
+                : <ColunasPedido situacao={situacao} carregando={!situacoesAtuais} />}
             </div>
             <ChevronDown size={16} className="mt-0.5 shrink-0 text-secondary group-open:rotate-180" aria-hidden="true" />
             </summary>
           <div className="space-y-2 border-t border-line px-3 py-2.5">
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setCartaoEditando(pedido.cartao)}
-                className={`${acaoPedido} bg-info-soft text-info-ink`}><Pencil size={14} aria-hidden="true" />Editar cartão</button>
+              {!somenteBling && <button type="button" onClick={() => setCartaoEditando(pedido.cartao)}
+                className={`${acaoPedido} bg-info-soft text-info-ink`}><Pencil size={14} aria-hidden="true" />Editar cartão</button>}
               <button type="button" disabled={salvando} aria-expanded={editando === pedido.cartao}
                 onClick={() => { setEditando(editando === pedido.cartao ? null : pedido.cartao); setBusca(''); setAchados(undefined); setErroVinculo(''); }}
                 className={`${acaoPedido} bg-success-soft text-success-ink`}>
                 <UserPlus size={14} aria-hidden="true" />{editando === pedido.cartao ? 'Cancelar vínculo' : 'Vincular outro contato'}
               </button>
-              <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
-                className={`${acaoPedido} bg-surface-muted text-secondary`}><ExternalLink size={14} aria-hidden="true" />Ver pedido no Trello</a>
+              {!somenteBling && <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
+                className={`${acaoPedido} bg-surface-muted text-secondary`}><ExternalLink size={14} aria-hidden="true" />Ver pedido no Trello</a>}
             </div>
             {!!pedido.vinculos.length && <ul aria-label="Contatos vinculados manualmente" className="space-y-1">
               {pedido.vinculos.map(({ cliente: contato }) => <li key={contato.id} className="flex items-center justify-between gap-2 text-xs">
