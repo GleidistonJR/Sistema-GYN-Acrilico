@@ -14,8 +14,8 @@ const campo = 'w-full rounded-lg border border-line bg-surface-muted p-2 text-sm
 const botao = 'rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:bg-surface-muted disabled:opacity-50';
 const normalizarBusca = (valor: string) => valor.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
-export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualizar }: {
-  clienteId: string; cartao: string; fechar: () => void; atualizar: () => void;
+export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
+  rota: string; fechar: () => void; atualizar?: () => void;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const seletor = useRef<HTMLInputElement>(null);
@@ -37,7 +37,6 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
   const selecionadas = dados?.etiquetas.filter(etiqueta => dados.etiquetasSelecionadas.includes(etiqueta.id)) ?? [];
   const disponiveis = dados?.etiquetas.filter(etiqueta => !dados.etiquetasSelecionadas.includes(etiqueta.id)
     && normalizarBusca(etiqueta.name || etiqueta.color || 'Sem nome').includes(normalizarBusca(buscaEtiqueta))) ?? [];
-  const rota = `/api/atendimento/${encodeURIComponent(clienteId)}/pedidos/${encodeURIComponent(cartao)}`;
 
   useEffect(() => {
     const dialogo = modal.current;
@@ -65,7 +64,7 @@ export default function EditorCartaoTrello({ clienteId, cartao, fechar, atualiza
       const retorno = await resposta.json();
       if (!resposta.ok) throw new Error(retorno.erro);
       concluir(retorno);
-      atualizar();
+      atualizar?.();
     } catch (falha) {
       setErro(falha instanceof Error ? falha.message : 'Não foi possível confirmar a alteração.');
     } finally {

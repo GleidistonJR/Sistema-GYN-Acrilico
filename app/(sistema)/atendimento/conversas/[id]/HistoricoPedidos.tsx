@@ -201,7 +201,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
       </div>}
     </div>
   </dialog>
-  {cartaoEditando && <EditorCartaoTrello clienteId={cliente.id} cartao={cartaoEditando}
+  {cartaoEditando && <EditorCartaoTrello rota={`/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos/${encodeURIComponent(cartaoEditando)}`}
     fechar={() => setCartaoEditando(null)} atualizar={() => setAtualizacao(n => n + 1)} />}
   </>;
 }

@@ -7,6 +7,7 @@ import { validarVenda } from '@/lib/integracoes/dadosVenda';
 import { mascararTelefone } from '@/lib/atendimento/regras';
 import type { ItemOrcamento } from './utils/constants';
 import ModalClienteBling, { type ClienteBling } from './ModalClienteBling';
+import EditorCartaoTrello from '../atendimento/conversas/[id]/EditorCartaoTrello';
 
 type Forma = { id: number; descricao: string };
 type ItemVenda = { chave: string; sku: string; material: string; editando: boolean; quantidade: number; valorUnitario: number };
@@ -114,6 +115,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
   const [parcelas, setParcelas] = useState<Parcela[]>(() => [{ chave: 0, forma: 0, vencimento: hoje(), valor: total / 100 }]);
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState<Resultado>({});
+  const [editorAberto, setEditorAberto] = useState(false);
   const [tentativa, setTentativa] = useState<string>();
   const [pendentes, setPendentes] = useState<Pendente[]>([]);
   const [retomada, setRetomada] = useState(false);
@@ -166,6 +168,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
       });
       const resultado: Resultado = await resposta.json();
       setResultado(atual => ({ ...atual, ...resultado, referencia: resultado.referencia ?? 'GYN-' + id }));
+      if (resposta.ok && resultado.trelloUrl) setEditorAberto(true);
       if (resultado.trelloUrl || resultado.podeEditar || resposta.status === 400) setPendentes(atuais => atuais.filter(p => p.id !== id));
       if (resultado.podeEditar || resposta.status === 400) {
         setTentativa(undefined);
@@ -303,7 +306,10 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
           </>}
           <div aria-live="polite" className="space-y-2 text-sm">
             {resultado.numero && <p className="font-semibold text-success-ink">Pedido {resultado.numero} criado no Bling.</p>}
-            {resultado.trelloUrl && <a href={resultado.trelloUrl} target="_blank" rel="noreferrer" className="font-semibold text-primary-ink underline">Abrir cartão no Trello</a>}
+            {resultado.trelloUrl && <div className="flex flex-wrap gap-4">
+              <button type="button" onClick={() => setEditorAberto(true)} className="font-semibold text-primary-ink underline">Editar cartão no Trello</button>
+              <a href={resultado.trelloUrl} target="_blank" rel="noreferrer" className="font-semibold text-primary-ink underline">Abrir cartão no Trello</a>
+            </div>}
             {resultado.erro && <p className="text-danger-ink">{resultado.erro}</p>}
             {resultado.referencia && !resultado.trelloUrl && <p className="break-all text-xs text-muted">Referência para conferência no Bling {resultado.referencia}</p>}
           </div>
@@ -333,5 +339,8 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
         setAvisoCadastro(existente ? 'Cadastro existente selecionado pelo CPF/CNPJ.' : 'Cliente cadastrado e selecionado para a venda.');
         setCadastrandoCliente(false);
       }} />}
+    {aberto && editorAberto && tentativa && <EditorCartaoTrello
+      rota={`/api/orcamentos/venda/${encodeURIComponent(tentativa)}/cartao`}
+      fechar={() => setEditorAberto(false)} />}
   </>;
 }
