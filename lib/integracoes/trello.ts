@@ -207,7 +207,10 @@ export async function anexarAoCartaoTrello(codigo: string, arquivo: File) {
   return apresentarAnexo(await trello<AnexoTrello>(config, `/cards/${original.id}/attachments`, form));
 }
 
-type AnexoTrello = { id: string; name: string; fileName?: string; url: string; isUpload: boolean; mimeType?: string };
+type AnexoTrello = {
+  id: string; name: string; fileName?: string; url: string; isUpload: boolean; mimeType?: string;
+  previews?: { width: number; url: string }[];
+};
 
 function mimeDePrevia(mime?: string | null) {
   const tipo = mime?.split(';', 1)[0].trim().toLowerCase() ?? '';
@@ -218,6 +221,8 @@ function apresentarAnexo(anexo: AnexoTrello) {
   return {
     id: anexo.id, nome: anexo.name || anexo.fileName || 'Anexo do Trello',
     previa: anexo.isUpload && Boolean(mimeDePrevia(anexo.mimeType)),
+    miniatura: anexo.isUpload && Boolean(anexo.previews?.length),
+    pdf: mimeDePrevia(anexo.mimeType) === 'application/pdf',
     link: !anexo.isUpload && /^https?:\/\//i.test(anexo.url) ? anexo.url : null,
   };
 }
@@ -238,16 +243,30 @@ export async function abrirAnexoTrello(codigo: string, id: string, request: Requ
   const url = new URL(anexo.url);
   const arquivo = url.pathname.startsWith(prefixo) ? decodeURIComponent(url.pathname.slice(prefixo.length)) : nome;
   if (!arquivo || arquivo === '.' || arquivo === '..') return new Response(null, { status: 404 });
+  const miniatura = !baixar && new URL(request.url).searchParams.has('miniatura');
+  let destino = prefixo + encodeURIComponent(arquivo);
+  if (miniatura) {
+    const caminhoPrevia = `/1${caminho}/previews/`;
+    const previas = (anexo.previews ?? []).filter(p => Number.isFinite(p.width) && p.width > 0)
+      .sort((a, b) => a.width - b.width);
+    const previa = previas.find(p => p.width >= 144) ?? previas.at(-1);
+    if (!previa) return new Response(null, { status: 404 });
+    const { pathname } = new URL(previa.url);
+    if (!pathname.startsWith(caminhoPrevia) || !/^[a-f0-9]{24}\/download\/[^/]+$/i.test(pathname.slice(caminhoPrevia.length))) {
+      return new Response(null, { status: 404 });
+    }
+    destino = pathname;
+  }
   const envio = new Headers({ 'Accept-Encoding': 'identity',
     Authorization: `OAuth oauth_consumer_key="${config.chave}", oauth_token="${config.token}"` });
   const range = request.headers.get('range');
   if (range && /^bytes=(?:\d{1,12}-\d{0,12}|-\d{1,12})$/.test(range)) envio.set('Range', range);
-  const resposta = await fetch('https://api.trello.com' + prefixo + encodeURIComponent(arquivo), {
+  const resposta = await fetch('https://api.trello.com' + destino, {
     headers: envio, cache: 'no-store', signal: AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]),
   });
   const headers = new Headers({ 'X-Content-Type-Options': 'nosniff' });
   const mime = mimeDePrevia(resposta.headers.get('Content-Type'));
-  if (!resposta.ok || !resposta.body || (!baixar && !mime)) {
+  if (!resposta.ok || !resposta.body || (!baixar && !mime) || (miniatura && !mime?.startsWith('image/'))) {
     await resposta.body?.cancel().catch(() => {});
     if (resposta.status === 416) headers.set('Content-Range', resposta.headers.get('Content-Range') ?? '');
     const status = [404, 416].includes(resposta.status) ? resposta.status : resposta.ok ? 415 : 502;

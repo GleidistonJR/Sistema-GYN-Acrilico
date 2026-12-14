@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, ExternalLink, Eye, Paperclip, X } from 'lucide-react';
+import { ChevronDown, Download, ExternalLink, Eye, Paperclip, Search, X } from 'lucide-react';
 
 type Dados = {
   nome: string; descricao: string; listaId: string; revisao: string; arquivado: boolean;
@@ -10,7 +10,7 @@ type Dados = {
   etiquetasSelecionadas: string[];
   espelhos: { id: string; coluna: string }[];
 };
-type Anexo = { id: string; nome: string; previa: boolean; link: string | null };
+type Anexo = { id: string; nome: string; previa: boolean; miniatura: boolean; pdf: boolean; link: string | null };
 const campo = 'w-full rounded-lg border border-line bg-surface-muted p-2 text-sm';
 const botao = 'rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:bg-surface-muted disabled:opacity-50';
 const normalizarBusca = (valor: string) => valor.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -20,6 +20,8 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const seletor = useRef<HTMLInputElement>(null);
+  const secaoAnexos = useRef<HTMLElement>(null);
+  const filtroEtiqueta = useRef<HTMLInputElement>(null);
   const menuColunas = useRef<HTMLDetailsElement>(null);
   const ocupado = useRef(false);
   const [dados, setDados] = useState<Dados>();
@@ -140,6 +142,7 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
     setErro('');
     setAviso('');
     setAnexo(arquivo);
+    secaoAnexos.current?.scrollIntoView({ block: 'start' });
   }
 
   return <dialog ref={modal} aria-labelledby="titulo-editor-trello"
@@ -148,10 +151,15 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
       const arquivo = event.clipboardData.files[0] ?? Array.from(event.clipboardData.items).find(item => item.kind === 'file')?.getAsFile();
       if (arquivo && dados && !dados.arquivado) { event.preventDefault(); selecionar(arquivo); }
     }}
-    className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-xl border border-line bg-surface text-foreground shadow-xl backdrop:bg-black/65">
-    <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3">
-      <h2 id="titulo-editor-trello" className="font-bold">Editar cartão no Trello</h2>
-      <button type="button" disabled={aguarde} onClick={solicitarFechamento} aria-label="Fechar editor do Trello" className="rounded-lg p-2 hover:bg-surface-muted"><X size={19} /></button>
+    className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto scroll-pt-36 rounded-xl border border-line bg-surface text-foreground shadow-xl backdrop:bg-black/65">
+    <header className="sticky top-0 z-10 border-b border-line bg-surface px-4 py-3 shadow-sm">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="titulo-editor-trello" className="font-bold">Editar cartão no Trello</h2>
+        <button type="button" disabled={aguarde} onClick={solicitarFechamento} aria-label="Fechar editor do Trello" className="rounded-lg p-2 hover:bg-surface-muted"><X size={19} /></button>
+      </div>
+      {dados && <textarea aria-label="Título do cartão" required rows={1} maxLength={512} disabled={aguarde || dados.arquivado}
+        className={`${campo} mt-1 block max-h-24 resize-none font-semibold [field-sizing:content]`} value={nome}
+        onChange={event => setTituloEditado(event.target.value)} />}
     </header>
     <div className="space-y-4 p-4">
       {!dados && !erro && <p role="status" className="text-sm text-muted">Carregando cartão…</p>}
@@ -163,7 +171,74 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
           <p className="text-sm text-muted">Escolha a coluna abaixo e reabra o cartão para editar ou anexar arquivos.</p>
           <button type="button" className={botao} disabled={aguarde || !colunaSelecionada} onClick={reabrir}>Reabrir cartão</button>
         </div>}
-        <section aria-label="Anexar ao cartão" className="space-y-2">
+        <div className={`grid items-start gap-4 ${dados.espelhos.length ? "sm:grid-cols-2" : ""}`}>
+          <div className="grid gap-1 text-sm">
+            <p>Coluna</p>
+            <details ref={menuColunas} className="rounded-lg border border-line bg-surface-muted">
+              <summary className="flex cursor-pointer items-center justify-between gap-2 p-2">
+                {colunaSelecionada?.name ?? 'Escolher coluna'} <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <div className="space-y-1 border-t border-line p-2">
+                <input type="search" className={campo} aria-label="Pesquisar coluna" placeholder="Pesquisar coluna"
+                  value={buscaColuna} onChange={event => setBuscaColuna(event.target.value)} />
+                <div className="max-h-36 overflow-y-auto">
+                  {colunasVisiveis?.map(lista => <button type="button" key={lista.id} disabled={aguarde}
+                    aria-pressed={lista.id === dados.listaId} className="block w-full rounded px-2 py-1 text-left hover:bg-surface aria-pressed:bg-surface"
+                    onClick={() => {
+                      if (lista.id !== dados.listaId) {
+                        if (dados.arquivado) setDados({ ...dados, listaId: lista.id });
+                        else salvar({ ...dados, listaId: lista.id }, 'Coluna atualizada no Trello.');
+                      }
+                      setBuscaColuna('');
+                      menuColunas.current?.querySelector('summary')?.focus();
+                      if (menuColunas.current) menuColunas.current.open = false;
+                    }}>{lista.name}</button>)}
+                  {!colunasVisiveis?.length && <p className="px-2 py-1 text-muted">Nenhuma coluna encontrada.</p>}
+                </div>
+              </div>
+            </details>
+          </div>
+          {!!dados.espelhos.length && <section aria-label="Espelhos do cartão" className="min-w-0 space-y-2">
+            <h3 className="text-sm font-semibold">Espelhos</h3>
+            {dados.espelhos.map(espelho => <div key={espelho.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span>{espelho.coluna}</span>
+              <button type="button" disabled={aguarde} className={botao} onClick={() => {
+                if (!window.confirm(`Arquivar o espelho em ${espelho.coluna}?`)) return;
+                void executar('PATCH', { acao: 'arquivarEspelho', espelhoId: espelho.id }, () => {
+                  setDados(atual => atual && { ...atual, espelhos: atual.espelhos.filter(item => item.id !== espelho.id) });
+                  setAviso('Espelho arquivado no Trello.');
+                });
+              }}>Arquivar espelho</button>
+            </div>)}
+          </section>}
+        </div>
+        <fieldset disabled={aguarde || dados.arquivado} className="space-y-3">
+          <label className="grid gap-1 text-sm">Descrição<textarea rows={11} maxLength={16000} className={`${campo} resize-y`} value={descricao}
+            onChange={event => setDescricaoEditada(event.target.value)} /></label>
+          {!dados.arquivado && <p className="text-xs text-muted">O título e a descrição são salvos ao fechar o editor.</p>}
+          {!!dados.etiquetas.length && <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-semibold">Etiquetas do Trello</legend>
+            <GrupoEtiquetas titulo="Selecionadas" etiquetas={selecionadas} marcada mudar={mudarEtiqueta}
+              vazio="Nenhuma etiqueta selecionada." />
+            <details className="group rounded-lg border border-line bg-surface-muted"
+              onToggle={event => { if (event.currentTarget.open) filtroEtiqueta.current?.focus(); }}>
+              <summary className="flex min-h-10 cursor-pointer items-center gap-2 px-3 text-sm marker:content-none">
+                <Search size={15} aria-hidden="true" />Pesquisar etiqueta disponível
+                <ChevronDown size={15} aria-hidden="true" className="ml-auto group-open:rotate-180" />
+              </summary>
+              <div className="space-y-2 border-t border-line p-2">
+                <input ref={filtroEtiqueta} type="search" className={campo} aria-label="Pesquisar etiqueta disponível"
+                  placeholder="Digite o nome da etiqueta" value={buscaEtiqueta} onChange={event => setBuscaEtiqueta(event.target.value)} />
+                <GrupoEtiquetas titulo="Disponíveis" etiquetas={disponiveis} marcada={false} mudar={mudarEtiqueta}
+                  vazio={buscaEtiqueta.trim() ? 'Nenhuma etiqueta encontrada.' : 'Nenhuma etiqueta disponível.'} />
+              </div>
+            </details>
+          </fieldset>
+          }
+        </fieldset>
+        {aguarde && <p role="status" className="text-sm text-muted">Aguardando confirmação do Trello…</p>}
+        <section ref={secaoAnexos} aria-label="Anexos do Trello" className="space-y-3 border-t border-line pt-4">
+          <h3 className="text-sm font-semibold">Anexos do Trello</h3>
           <input ref={seletor} hidden type="file" onChange={event => { selecionar(event.target.files?.[0]); event.target.value = ''; }} />
           <button type="button" disabled={aguarde || dados.arquivado} onClick={() => seletor.current?.click()} className={`${botao} inline-flex items-center gap-2`}><Paperclip size={16} />Escolher arquivo</button>
           <p className="text-xs text-muted">Você também pode colar um arquivo ou imagem com Ctrl+V. Até 10 MB.</p>
@@ -180,9 +255,6 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
               });
             }}>Anexar ao cartão</button>
           </div>}
-        </section>
-        <section aria-label="Anexos do Trello" className="space-y-2">
-          <h3 className="text-sm font-semibold">Anexos do Trello</h3>
           {erroAnexos ? <div className="flex flex-wrap items-center gap-2 text-sm">
             <p role="status" className="text-danger-ink">Não foi possível carregar os anexos.</p>
             <button type="button" className={botao} onClick={() => {
@@ -193,7 +265,17 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
             : !anexos.length && <p className="text-sm text-muted">Nenhum anexo no cartão.</p>}
           {!!anexos?.length && <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-lg border border-line">
             {anexos.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-              <span className="min-w-0 flex-1 basis-40 break-words text-sm">{item.nome}</span>
+              <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
+                <span className="relative grid h-14 w-[76px] shrink-0 place-items-center overflow-hidden rounded border border-line bg-surface-muted text-xs font-bold text-muted">
+                  <span aria-hidden="true">{item.pdf ? 'PDF' : item.link ? 'LINK' : <Paperclip size={17} />}</span>
+                  {item.miniatura &&
+                    // eslint-disable-next-line @next/next/no-img-element -- rota privada com miniatura pronta do Trello
+                    <img alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full bg-surface-muted object-contain"
+                      onError={event => { event.currentTarget.style.display = 'none'; }}
+                      src={`${rota}?anexo=${encodeURIComponent(item.id)}&miniatura=1`} />}
+                </span>
+                <span className="min-w-0 break-words text-sm">{item.nome}</span>
+              </div>
               {item.link ? <a href={item.link} target="_blank" rel="noopener noreferrer" className={`${botao} inline-flex items-center gap-1.5`}>
                 <ExternalLink size={15} aria-hidden="true" />Abrir link
               </a> : <>
@@ -210,65 +292,6 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
           {previa && <iframe key={previa.id} title={`Prévia de ${previa.nome}`} src={`${rota}?anexo=${encodeURIComponent(previa.id)}`}
             className="h-[55dvh] w-full rounded-lg border border-line bg-surface-muted" />}
         </section>
-        <div className="grid gap-1 text-sm">
-          <p>Coluna</p>
-          <details ref={menuColunas} className="rounded-lg border border-line bg-surface-muted">
-            <summary className="flex cursor-pointer items-center justify-between gap-2 p-2">
-              {colunaSelecionada?.name ?? 'Escolher coluna'} <ChevronDown size={16} aria-hidden="true" />
-            </summary>
-            <div className="space-y-1 border-t border-line p-2">
-              <input type="search" className={campo} aria-label="Pesquisar coluna" placeholder="Pesquisar coluna"
-                value={buscaColuna} onChange={event => setBuscaColuna(event.target.value)} />
-              <div className="max-h-36 overflow-y-auto">
-                {colunasVisiveis?.map(lista => <button type="button" key={lista.id} disabled={aguarde}
-                  aria-pressed={lista.id === dados.listaId} className="block w-full rounded px-2 py-1 text-left hover:bg-surface aria-pressed:bg-surface"
-                  onClick={() => {
-                    if (lista.id !== dados.listaId) {
-                      if (dados.arquivado) setDados({ ...dados, listaId: lista.id });
-                      else salvar({ ...dados, listaId: lista.id }, 'Coluna atualizada no Trello.');
-                    }
-                    setBuscaColuna('');
-                    menuColunas.current?.querySelector('summary')?.focus();
-                    if (menuColunas.current) menuColunas.current.open = false;
-                  }}>{lista.name}</button>)}
-                {!colunasVisiveis?.length && <p className="px-2 py-1 text-muted">Nenhuma coluna encontrada.</p>}
-              </div>
-            </div>
-          </details>
-        </div>
-        <fieldset disabled={aguarde || dados.arquivado} className="space-y-3">
-          <label className="grid gap-1 text-sm">Título<input required maxLength={512} className={campo} value={nome}
-            onChange={event => setTituloEditado(event.target.value)} /></label>
-          <label className="grid gap-1 text-sm">Descrição<textarea rows={6} maxLength={16000} className={campo} value={descricao}
-            onChange={event => setDescricaoEditada(event.target.value)} /></label>
-          {!dados.arquivado && <p className="text-xs text-muted">O título e a descrição são salvos ao fechar o editor.</p>}
-          {!!dados.etiquetas.length && <fieldset className="space-y-2">
-            <legend className="mb-2 text-sm font-semibold">Etiquetas do Trello</legend>
-            <GrupoEtiquetas titulo="Selecionadas" etiquetas={selecionadas} marcada mudar={mudarEtiqueta}
-              vazio="Nenhuma etiqueta selecionada." />
-            <div className="border-t border-line pt-2">
-              <input type="search" className={campo} aria-label="Pesquisar etiqueta disponível" placeholder="Pesquisar etiqueta disponível"
-                value={buscaEtiqueta} onChange={event => setBuscaEtiqueta(event.target.value)} />
-            </div>
-            <GrupoEtiquetas titulo="Disponíveis" etiquetas={disponiveis} marcada={false} mudar={mudarEtiqueta}
-              vazio={buscaEtiqueta.trim() ? 'Nenhuma etiqueta encontrada.' : 'Nenhuma etiqueta disponível.'} />
-          </fieldset>
-          }
-        </fieldset>
-        {!!dados.espelhos.length && <section aria-label="Espelhos do cartão" className="space-y-2 border-t border-line pt-3">
-          <h3 className="text-sm font-semibold">Espelhos</h3>
-          {dados.espelhos.map(espelho => <div key={espelho.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span>{espelho.coluna}</span>
-            <button type="button" disabled={aguarde} className={botao} onClick={() => {
-              if (!window.confirm(`Arquivar o espelho em ${espelho.coluna}?`)) return;
-              void executar('PATCH', { acao: 'arquivarEspelho', espelhoId: espelho.id }, () => {
-                setDados(atual => atual && { ...atual, espelhos: atual.espelhos.filter(item => item.id !== espelho.id) });
-                setAviso('Espelho arquivado no Trello.');
-              });
-            }}>Arquivar espelho</button>
-          </div>)}
-        </section>}
-        {aguarde && <p role="status" className="text-sm text-muted">Aguardando confirmação do Trello…</p>}
       </>}
     </div>
   </dialog>;
