@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Paperclip, X } from 'lucide-react';
+import { ChevronDown, Download, ExternalLink, Eye, Paperclip, X } from 'lucide-react';
 
 type Dados = {
   nome: string; descricao: string; listaId: string; revisao: string; arquivado: boolean;
@@ -10,6 +10,7 @@ type Dados = {
   etiquetasSelecionadas: string[];
   espelhos: { id: string; coluna: string }[];
 };
+type Anexo = { id: string; nome: string; previa: boolean; link: string | null };
 const campo = 'w-full rounded-lg border border-line bg-surface-muted p-2 text-sm';
 const botao = 'rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:bg-surface-muted disabled:opacity-50';
 const normalizarBusca = (valor: string) => valor.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -23,6 +24,10 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
   const ocupado = useRef(false);
   const [dados, setDados] = useState<Dados>();
   const [anexo, setAnexo] = useState<File | null>(null);
+  const [anexos, setAnexos] = useState<Anexo[]>();
+  const [erroAnexos, setErroAnexos] = useState(false);
+  const [consultaAnexos, setConsultaAnexos] = useState(0);
+  const [previa, setPrevia] = useState<Anexo>();
   const [aguarde, setAguarde] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
@@ -49,6 +54,19 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
     }).catch(falha => { if (!controle.signal.aborted) setErro(falha.message || 'Não foi possível abrir o cartão.'); });
     return () => { controle.abort(); dialogo?.close(); };
   }, [rota]);
+
+  useEffect(() => {
+    const controle = new AbortController();
+    fetch(rota + '?anexos=1', { signal: controle.signal, cache: 'no-store' }).then(async resposta => {
+      if (!resposta.ok) throw new Error();
+      const resultado = await resposta.json();
+      if (!controle.signal.aborted) {
+        setAnexos(resultado.anexos);
+        setErroAnexos(false);
+      }
+    }).catch(() => { if (!controle.signal.aborted) setErroAnexos(true); });
+    return () => controle.abort();
+  }, [rota, consultaAnexos]);
 
   async function executar(metodo: 'PATCH' | 'POST', carga: object, concluir: (resposta: Record<string, unknown>) => void) {
     if (ocupado.current) return;
@@ -155,9 +173,42 @@ export default function EditorCartaoTrello({ rota, fechar, atualizar }: {
             <button type="button" className={botao} disabled={aguarde} onClick={() => {
               const form = new FormData();
               form.set('arquivo', anexo);
-              void executar('POST', form, () => { setAnexo(null); setAviso('Anexo enviado ao Trello.'); });
+              void executar('POST', form, () => {
+                setAnexo(null);
+                setAviso('Anexo enviado ao Trello.');
+                setConsultaAnexos(atual => atual + 1);
+              });
             }}>Anexar ao cartão</button>
           </div>}
+        </section>
+        <section aria-label="Anexos do Trello" className="space-y-2">
+          <h3 className="text-sm font-semibold">Anexos do Trello</h3>
+          {erroAnexos ? <div className="flex flex-wrap items-center gap-2 text-sm">
+            <p role="status" className="text-danger-ink">Não foi possível carregar os anexos.</p>
+            <button type="button" className={botao} onClick={() => {
+              setErroAnexos(false);
+              setConsultaAnexos(atual => atual + 1);
+            }}>Tentar novamente</button>
+          </div> : !anexos ? <p role="status" className="text-sm text-muted">Carregando anexos…</p>
+            : !anexos.length && <p className="text-sm text-muted">Nenhum anexo no cartão.</p>}
+          {!!anexos?.length && <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-lg border border-line">
+            {anexos.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <span className="min-w-0 flex-1 basis-40 break-words text-sm">{item.nome}</span>
+              {item.link ? <a href={item.link} target="_blank" rel="noopener noreferrer" className={`${botao} inline-flex items-center gap-1.5`}>
+                <ExternalLink size={15} aria-hidden="true" />Abrir link
+              </a> : <>
+                {item.previa && <button type="button" aria-expanded={previa?.id === item.id} className={`${botao} inline-flex items-center gap-1.5`}
+                  onClick={() => setPrevia(atual => atual?.id === item.id ? undefined : item)}>
+                  <Eye size={15} aria-hidden="true" />{previa?.id === item.id ? 'Ocultar prévia' : 'Visualizar'}
+                </button>}
+                <a href={`${rota}?anexo=${encodeURIComponent(item.id)}&baixar=1`} download className={`${botao} inline-flex items-center gap-1.5`}>
+                  <Download size={15} aria-hidden="true" />Baixar
+                </a>
+              </>}
+            </li>)}
+          </ul>}
+          {previa && <iframe key={previa.id} title={`Prévia de ${previa.nome}`} src={`${rota}?anexo=${encodeURIComponent(previa.id)}`}
+            className="h-[55dvh] w-full rounded-lg border border-line bg-surface-muted" />}
         </section>
         <div className="grid gap-1 text-sm">
           <p>Coluna</p>

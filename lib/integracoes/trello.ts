@@ -204,7 +204,63 @@ export async function anexarAoCartaoTrello(codigo: string, arquivo: File) {
   if (original.closed) throw new Error('Este cartão está arquivado.');
   const form = new FormData();
   form.set('file', arquivo, arquivo.name);
-  return trello<{ id: string; name: string }>(config, `/cards/${original.id}/attachments`, form);
+  return apresentarAnexo(await trello<AnexoTrello>(config, `/cards/${original.id}/attachments`, form));
+}
+
+type AnexoTrello = { id: string; name: string; fileName?: string; url: string; isUpload: boolean; mimeType?: string };
+
+function mimeDePrevia(mime?: string | null) {
+  const tipo = mime?.split(';', 1)[0].trim().toLowerCase() ?? '';
+  return /^(?:application\/pdf|image\/(?:png|jpeg|gif|webp|avif|bmp)|video\/(?:mp4|webm|ogg)|audio\/(?:mpeg|mp4|ogg|wav|webm|aac|flac))$/.test(tipo) ? tipo : null;
+}
+
+function apresentarAnexo(anexo: AnexoTrello) {
+  return {
+    id: anexo.id, nome: anexo.name || anexo.fileName || 'Anexo do Trello',
+    previa: anexo.isUpload && Boolean(mimeDePrevia(anexo.mimeType)),
+    link: !anexo.isUpload && /^https?:\/\//i.test(anexo.url) ? anexo.url : null,
+  };
+}
+
+export async function listarAnexosTrello(codigo: string) {
+  const { config, original } = await cartaoParaEdicao(codigo);
+  const anexos = await trello<AnexoTrello[]>(config, `/cards/${original.id}/attachments`);
+  return anexos.map(apresentarAnexo);
+}
+
+export async function abrirAnexoTrello(codigo: string, id: string, request: Request, baixar: boolean) {
+  const { config, original } = await cartaoParaEdicao(codigo);
+  const caminho = `/cards/${original.id}/attachments/${id}`;
+  const anexo = await trello<AnexoTrello>(config, caminho);
+  if (!anexo.isUpload || anexo.id !== id) return new Response(null, { status: 404 });
+  const nome = anexo.fileName || anexo.name || 'anexo';
+  const prefixo = `/1${caminho}/download/`;
+  const url = new URL(anexo.url);
+  const arquivo = url.pathname.startsWith(prefixo) ? decodeURIComponent(url.pathname.slice(prefixo.length)) : nome;
+  if (!arquivo || arquivo === '.' || arquivo === '..') return new Response(null, { status: 404 });
+  const envio = new Headers({ 'Accept-Encoding': 'identity',
+    Authorization: `OAuth oauth_consumer_key="${config.chave}", oauth_token="${config.token}"` });
+  const range = request.headers.get('range');
+  if (range && /^bytes=(?:\d{1,12}-\d{0,12}|-\d{1,12})$/.test(range)) envio.set('Range', range);
+  const resposta = await fetch('https://api.trello.com' + prefixo + encodeURIComponent(arquivo), {
+    headers: envio, cache: 'no-store', signal: AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]),
+  });
+  const headers = new Headers({ 'X-Content-Type-Options': 'nosniff' });
+  const mime = mimeDePrevia(resposta.headers.get('Content-Type'));
+  if (!resposta.ok || !resposta.body || (!baixar && !mime)) {
+    await resposta.body?.cancel().catch(() => {});
+    if (resposta.status === 416) headers.set('Content-Range', resposta.headers.get('Content-Range') ?? '');
+    const status = [404, 416].includes(resposta.status) ? resposta.status : resposta.ok ? 415 : 502;
+    return new Response(null, { status, headers });
+  }
+  headers.set('Content-Type', baixar ? 'application/octet-stream' : mime ?? 'application/octet-stream');
+  const nomeCodificado = encodeURIComponent(nome.toWellFormed()).replace(/['()*]/g, letra => '%' + letra.charCodeAt(0).toString(16));
+  headers.set('Content-Disposition', `${baixar ? 'attachment' : 'inline'}; filename*=UTF-8''${nomeCodificado}`);
+  for (const chave of ['Content-Length', 'Content-Range', 'Accept-Ranges']) {
+    const valor = resposta.headers.get(chave);
+    if (valor && !resposta.headers.has('Content-Encoding')) headers.set(chave, valor);
+  }
+  return new Response(resposta.body, { status: resposta.status, headers });
 }
 
 export async function reabrirCartaoTrello(codigo: string, listaId: string, revisao: string) {

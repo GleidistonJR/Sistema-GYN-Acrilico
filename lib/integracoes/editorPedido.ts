@@ -1,6 +1,6 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
-import { anexarAoCartaoTrello, arquivarEspelhoTrello, dadosEditorTrello, editarCartaoTrello, LIMITE_ANEXO_TRELLO, reabrirCartaoTrello } from '@/lib/integracoes/trello';
+import { abrirAnexoTrello, anexarAoCartaoTrello, arquivarEspelhoTrello, dadosEditorTrello, editarCartaoTrello, LIMITE_ANEXO_TRELLO, listarAnexosTrello, reabrirCartaoTrello } from '@/lib/integracoes/trello';
 import { mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 
 const json = (dados: object, status = 200) => Response.json(dados, { status, headers: privado });
@@ -8,13 +8,23 @@ const idTrello = (valor: unknown): valor is string => typeof valor === 'string' 
 const revisaoValida = (valor: unknown): valor is string => typeof valor === 'string' && /^[a-f\d]{64}$/i.test(valor);
 
 export function editorPedido<Contexto>(obterPedido: (contexto: Contexto) => Promise<{ cartao: string } | null>) {
-  async function GET(_request: Request, contexto: Contexto) {
+  async function GET(request: Request, contexto: Contexto) {
     const pedido = await obterPedido(contexto);
     if (!pedido) return json({ erro: 'Pedido indisponível nesta conversa.' }, 404);
+    const consulta = new URL(request.url).searchParams;
+    const anexoId = consulta.get('anexo');
+    const listar = consulta.has('anexos');
     try {
+      if (anexoId !== null) {
+        if (!idTrello(anexoId)) return json({ erro: 'Anexo inválido.' }, 400);
+        const resposta = await abrirAnexoTrello(pedido.cartao, anexoId, request, consulta.has('baixar'));
+        for (const [chave, valor] of Object.entries(privado)) resposta.headers.set(chave, valor);
+        return resposta;
+      }
+      if (listar) return json({ anexos: await listarAnexosTrello(pedido.cartao) });
       return json(await dadosEditorTrello(pedido.cartao));
     } catch {
-      return json({ erro: 'Não foi possível abrir o cartão do Trello.' }, 502);
+      return json({ erro: listar || anexoId !== null ? 'Não foi possível acessar os anexos do Trello.' : 'Não foi possível abrir o cartão do Trello.' }, 502);
     }
   }
 
