@@ -13,6 +13,7 @@ interface PainelProps {
   linhasParaImpressao: LinhaRelatorio[];
   diasUteisIniciais: number;
   mesInicialValue: string;
+  agoraInicial: number;
   navegacao: ReactNode;
 }
 
@@ -22,10 +23,11 @@ export default function PainelPerfil({
   linhasParaImpressao,
   diasUteisIniciais,
   mesInicialValue,
+  agoraInicial,
   navegacao
 }: PainelProps) {
 
-  const resumo = calcularResumoPonto(linhasParaImpressao, diasUteisIniciais);
+  const resumo = calcularResumoPonto(linhasParaImpressao, diasUteisIniciais, new Date(agoraInicial));
   const { diasConsiderados, totalMinutosEsperadosNoMes, saldoMinutosCompleto, isPositivo,
     saldoFormatado, qtdDiasFaltas, qtdDiasJustificados, totalMinutosAtestado } = resumo;
 
@@ -84,7 +86,7 @@ export default function PainelPerfil({
                   {saldoMinutosCompleto === 0 ? '0h 00m' : isPositivo ? `+ ${saldoFormatado}` : `- ${saldoFormatado}`}
                 </span>
                 <span className="text-[11px] font-medium mt-1 text-center">
-                  {saldoMinutosCompleto === 0 ? 'Saldo zerado / em dia' : isPositivo ? 'Crédito acumulado real' : 'Funcionário em débito com a empresa'}
+                  Saldo dos dias encerrados
                 </span>
               </div>
             </div>
@@ -112,6 +114,8 @@ export default function PainelPerfil({
             nomeColaborador={colaborador.nome}
             colaboradorId={colaborador.id}
             role={role}
+            agoraInicial={agoraInicial}
+            mes={mesInicialValue}
           />
         </section>
       </div>

@@ -4,8 +4,13 @@ export interface LinhaRelatorio {
   batidas: string[];
   trabalhado: number;
   abono: number;
-  statusDia: "TRABALHADO" | "FERIADO" | "FALTA" | "ATESTADO" | "FOLGA";
+  statusDia: "TRABALHADO" | "FERIADO" | "FALTA" | "ATESTADO" | "FOLGA" | "EM_ANDAMENTO";
 }
+
+export const MINUTOS_JORNADA_DIARIA = 510;
+export const TOLERANCIA_JORNADA = 10;
+export const FUSO_PONTO = 'America/Sao_Paulo';
+export const dataPonto = (data: Date) => data.toLocaleDateString('sv-SE', { timeZone: FUSO_PONTO });
 
 export function periodoRelatorioPonto(mes?: string, hoje = new Date()) {
   let mesInicialValue = "";
@@ -18,24 +23,26 @@ export function periodoRelatorioPonto(mes?: string, hoje = new Date()) {
     anoAlvo = Number(anoStr);
     mesAlvo = Number(mesStr) - 1;
   } else {
-    anoAlvo = hoje.getFullYear();
-    mesAlvo = hoje.getMonth();
-    mesInicialValue = `${anoAlvo}-${String(mesAlvo + 1).padStart(2, '0')}`;
+    mesInicialValue = dataPonto(hoje).slice(0, 7);
+    const [ano, mesAtual] = mesInicialValue.split('-').map(Number);
+    anoAlvo = ano;
+    mesAlvo = mesAtual - 1;
   }
 
-  const inicioMes = new Date(anoAlvo, mesAlvo, 1);
-  const fimMes = new Date(anoAlvo, mesAlvo + 1, 0, 23, 59, 59, 999);
+  const ultimoDia = new Date(Date.UTC(anoAlvo, mesAlvo + 1, 0)).getUTCDate();
+  const inicioMes = new Date(`${mesInicialValue}-01T00:00:00-03:00`);
+  const fimMes = new Date(`${mesInicialValue}-${ultimoDia}T23:59:59.999-03:00`);
 
-  return { mesInicialValue, anoAlvo, mesAlvo, inicioMes, fimMes, hoje };
+  return { mesInicialValue, anoAlvo, mesAlvo, inicioMes, fimMes, ultimoDia, hoje };
 }
 
-export function montarLinhasPonto(pontos: readonly { dataHora: Date; tipo: string }[], { anoAlvo, mesAlvo, fimMes, hoje }: ReturnType<typeof periodoRelatorioPonto>) {
+export function montarLinhasPonto(pontos: readonly { dataHora: Date; tipo: string }[], { anoAlvo, mesAlvo, ultimoDia, hoje }: ReturnType<typeof periodoRelatorioPonto>) {
   const pontosPorDia: { [data: string]: Date[] } = {};
   const minutosAtestadoPorDia: { [data: string]: number } = {};
   const diasComFeriado = new Set<string>();
 
   pontos.forEach((ponto) => {
-    const dataStr = ponto.dataHora.toISOString().split('T')[0];
+    const dataStr = dataPonto(ponto.dataHora);
     if (ponto.tipo === "Feriado") {
       diasComFeriado.add(dataStr);
       return;
@@ -50,16 +57,13 @@ export function montarLinhasPonto(pontos: readonly { dataHora: Date; tipo: strin
   });
 
   const linhasParaImpressao: LinhaRelatorio[] = [];
-  const ultimoDiaMes = fimMes.getDate();
   let diasUteisPadraoContados = 0;
 
-  const hojeSemHora = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const hojeStr = dataPonto(hoje);
 
-  for (let dia = 1; dia <= ultimoDiaMes; dia++) {
+  for (let dia = 1; dia <= ultimoDia; dia++) {
     const dataCorrente = new Date(anoAlvo, mesAlvo, dia, 12, 0, 0);
-    const dataCorrenteSemHora = new Date(anoAlvo, mesAlvo, dia);
-    const ehDiaFuturo = dataCorrenteSemHora > hojeSemHora;
-    const dataStr = dataCorrente.toISOString().split('T')[0];
+    const dataStr = `${anoAlvo}-${String(mesAlvo + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
     const ehDiaUtil = dataCorrente.getDay() >= 1 && dataCorrente.getDay() <= 5;
     const ehFeriado = diasComFeriado.has(dataStr);
     const horarios = pontosPorDia[dataStr] || [];
@@ -81,7 +85,8 @@ export function montarLinhasPonto(pontos: readonly { dataHora: Date; tipo: strin
     if (ehFeriado) statusDia = "FERIADO";
     else if (minutosTrabalhadosNoDia > 0) statusDia = "TRABALHADO";
     else if (minsAtestado > 0) statusDia = "ATESTADO";
-    else if (ehDiaUtil && !ehDiaFuturo) statusDia = "FALTA"; // só marca falta se já passou
+    else if (ehDiaUtil && dataStr === hojeStr) statusDia = "EM_ANDAMENTO";
+    else if (ehDiaUtil && dataStr < hojeStr) statusDia = "FALTA";
 
     linhasParaImpressao.push({
       dataObjeto: dataCorrente,
@@ -104,11 +109,7 @@ export function formatarMinutos(minutosTotais: number) {
 
 export function calcularResumoPonto(linhasParaImpressao: LinhaRelatorio[], diasUteisIniciais: number, hoje = new Date()) {
   const diasConsiderados = diasUteisIniciais || 21;
-  const MINUTOS_JORNADA_DIARIA = 8 * 60 + 30; // 510 minutos (8h30m)
-  const TOLERANCIA_CLT = 10;
-
-  // Obter data de hoje sem considerar a hora para comparação precisa
-  const hojeSemHora = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const hojeStr = dataPonto(hoje);
 
   let totalMinutosAtestado = 0;
   let qtdDiasFaltas = 0;
@@ -120,7 +121,7 @@ export function calcularResumoPonto(linhasParaImpressao: LinhaRelatorio[], diasU
   linhasParaImpressao.forEach(linha => {
     totalMinutosAtestado += linha.abono;
 
-    if (linha.statusDia === "FALTA") {
+    if (linha.statusDia === "FALTA" && linha.dataStr < hojeStr) {
       qtdDiasFaltas++;
     }
     if (linha.statusDia === "TRABALHADO" || linha.statusDia === "ATESTADO") {
@@ -128,18 +129,14 @@ export function calcularResumoPonto(linhasParaImpressao: LinhaRelatorio[], diasU
     }
 
     // --- CÁLCULO INTELIGENTE DO SALDO REAL ---
-    const dataLinha = new Date(linha.dataObjeto);
-    const dataLinhaSemHora = new Date(dataLinha.getFullYear(), dataLinha.getMonth(), dataLinha.getDate());
-
-    // Só processa para o saldo se for hoje ou um dia que já passou
-    if (dataLinhaSemHora <= hojeSemHora) {
+    if (linha.dataStr < hojeStr) {
       if (linha.statusDia !== "FOLGA" && linha.statusDia !== "FERIADO") {
 
         const totalCompensadoDia = linha.trabalhado + linha.abono;
         const desvioDia = totalCompensadoDia - MINUTOS_JORNADA_DIARIA;
 
         // Se o desvio do dia for maior que a tolerância (ex: +11min ou -11min), acumula o saldo real
-        if (Math.abs(desvioDia) > TOLERANCIA_CLT) {
+        if (Math.abs(desvioDia) > TOLERANCIA_JORNADA) {
           saldoAcumuladoAteHoje += desvioDia;
         }
         // Caso contrário (desvio de até 10min), o saldo do dia é considerado ZERO (Jornada Completa)
@@ -159,6 +156,7 @@ export function calcularResumoPonto(linhasParaImpressao: LinhaRelatorio[], diasU
   const saldoFormatado = formatarMinutos(Math.abs(saldoMinutosCompleto));
 
   const linhasComSaldoCalculado = linhasParaImpressao.map(linha => {
+    if (linha.dataStr === hojeStr) return { ...linha, saldoTexto: '—' };
     let textoSaldo = "0h 00m";
 
     if (linha.statusDia !== "FERIADO" && linha.statusDia !== "FOLGA") {
@@ -166,7 +164,7 @@ export function calcularResumoPonto(linhasParaImpressao: LinhaRelatorio[], diasU
       const desvio = totalCompensado - MINUTOS_JORNADA_DIARIA;
 
       // Exibe o saldo na tabela apenas se passar da tolerância diária de 10 min
-      if (Math.abs(desvio) > TOLERANCIA_CLT) {
+      if (Math.abs(desvio) > TOLERANCIA_JORNADA) {
         const hrs = Math.floor(Math.abs(desvio) / 60);
         const mins = Math.abs(desvio) % 60;
         textoSaldo = `${desvio > 0 ? "+" : "-"} ${hrs}h ${mins.toString().padStart(2, '0')}m`;

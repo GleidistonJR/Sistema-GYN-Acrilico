@@ -59,6 +59,7 @@ export default async function DetalhesColaborador({ params, searchParams }: Deta
         linhasParaImpressao={linhasParaImpressao}
         diasUteisIniciais={diasUteisIniciais}
         mesInicialValue={mesInicialValue}
+        agoraInicial={periodo.hoje.getTime()}
         navegacao={anterior || proximo ? (
           <nav aria-label="Navegar entre colaboradores" className="mb-4 grid grid-cols-2 gap-2">
             {[anterior, proximo].map((destino, indice) => {

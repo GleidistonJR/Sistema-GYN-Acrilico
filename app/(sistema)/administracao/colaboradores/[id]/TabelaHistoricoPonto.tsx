@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Pencil, Trash2, CalendarDays, FilePlus2, PlusCircle } from 'lucide-react';
+import { Pencil, Trash2, CalendarDays, FilePlus2, ListChecks, PlusCircle } from 'lucide-react';
 import ModalEdicaoPonto from './ModalEdicaoPonto';
 import ModalCriarPonto from './ModalCriarPonto';
+import ModalCompletarJornada from './ModalCompletarJornada';
 import { deletarPonto, criarFeriado, adicionarAtestado } from '../actions';
+import { dataPonto, formatarMinutos, FUSO_PONTO, MINUTOS_JORNADA_DIARIA, TOLERANCIA_JORNADA } from '@/lib/relatorioPonto';
 
 interface Ponto {
   id: number;
@@ -18,6 +20,8 @@ interface TabelaProps {
   nomeColaborador: string;
   colaboradorId: number;
   role: string;
+  agoraInicial: number;
+  mes: string;
 }
 
 interface LinhaDiaria {
@@ -30,7 +34,7 @@ interface LinhaDiaria {
   minutosAtestado: number;
 }
 
-export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, colaboradorId, role }: TabelaProps) {
+export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, colaboradorId, role, agoraInicial, mes }: TabelaProps) {
   const pontos = pontosIniciais;
   const router = useRouter();
 
@@ -43,17 +47,15 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
   const [isAtestadoOpen, setIsAtestadoOpen] = useState(false);
   const [isAtestadoPending, setIsAtestadoPending] = useState(false);
   const [dataAtestadoSelecionada, setDataAtestadoSelecionada] = useState("");
+  const [diaACompletar, setDiaACompletar] = useState<LinhaDiaria>();
 
-  const MINUTOS_ESPERADOS_DIARIOS = 510;
-  const TOLERANCIA_CLT = 10;
-
-  const hojeStr = new Date().toLocaleDateString('sv-SE');
-
-  const formatarMinutos = (minutosTotais: number) => {
-    const hrs = Math.floor(minutosTotais / 60);
-    const mins = minutosTotais % 60;
-    return `${hrs}h ${mins.toString().padStart(2, '0')}m`;
-  };
+  const [relogio, setRelogio] = useState(agoraInicial);
+  const agora = Math.max(relogio, agoraInicial);
+  const hojeStr = dataPonto(new Date(agora));
+  useEffect(() => {
+    const intervalo = window.setInterval(() => setRelogio(Date.now()), 15_000);
+    return () => window.clearInterval(intervalo);
+  }, []);
 
   const handleEditar = (ponto: Ponto) => {
     setPontoSelecionado({
@@ -120,12 +122,12 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
 
   pontos.forEach((ponto) => {
     const dataObj = new Date(ponto.dataHora);
-    const dataStr = dataObj.toLocaleDateString('sv-SE');
+    const dataStr = dataPonto(dataObj);
 
     if (!mapaDias[dataStr]) {
       mapaDias[dataStr] = {
         dataStr,
-        dataObjeto: dataObj,
+        dataObjeto: new Date(dataStr + 'T12:00:00'),
         batidasFisicas: [],
         atestados: [],
         feriados: [],
@@ -147,17 +149,16 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
 
   let listaDatasOrdenadas: LinhaDiaria[] = [];
 
-  if (pontos.length > 0) {
-    const dataBase = new Date(pontos[0].dataHora);
-    const ano = dataBase.getFullYear();
-    const mes = dataBase.getMonth();
+  {
+    const [ano, mesNumero] = mes.split('-').map(Number);
+    const mesIndice = mesNumero - 1;
 
-    const primeiroDiaDoMes = new Date(ano, mes, 1);
-    const ultimoDiaDoMes = new Date(ano, mes + 1, 0);
+    const primeiroDiaDoMes = new Date(ano, mesIndice, 1);
+    const ultimoDiaDoMes = new Date(ano, mesIndice + 1, 0);
 
     for (let d = primeiroDiaDoMes.getDate(); d <= ultimoDiaDoMes.getDate(); d++) {
-      const dataCorrente = new Date(ano, mes, d, 12, 0, 0);
-      const stringData = dataCorrente.toLocaleDateString('sv-SE');
+      const dataCorrente = new Date(ano, mesIndice, d, 12, 0, 0);
+      const stringData = `${ano}-${String(mesNumero).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
       if (!mapaDias[stringData]) {
         mapaDias[stringData] = {
@@ -193,10 +194,15 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
 
   // --- FUNÇÃO COMPARTILHADA: calcula status/flags de um dia (usada na tabela E nos cards) ---
   function montarDadosLinha(dia: LinhaDiaria) {
-    const totalCompensado = dia.minutosTrabalhados + dia.minutosAtestado;
+    const ehHoje = dia.dataStr === hojeStr;
+    const turnoAberto = ehHoje && dia.batidasFisicas.length % 2 !== 0;
+    const entradaAberta = turnoAberto ? new Date(dia.batidasFisicas.at(-1)!.dataHora).getTime() : agora;
+    const trabalhado = dia.minutosTrabalhados + Math.max(0, Math.floor((agora - entradaAberta) / 60_000));
+    const totalCompensado = trabalhado + dia.minutosAtestado;
     const diaDaSemana = dia.dataObjeto.getDay();
     const ehDiaUtil = diaDaSemana >= 1 && diaDaSemana <= 5;
-    const desvio = totalCompensado - MINUTOS_ESPERADOS_DIARIOS;
+    const desvio = totalCompensado - MINUTOS_JORNADA_DIARIA;
+    const progressoHoje = ehHoje && ehDiaUtil && !dia.feriados.length;
 
     const temRegistroValido = dia.batidasFisicas.length > 0 || dia.atestados.length > 0 || dia.feriados.length > 0;
     const ehDiaFuturo = dia.dataStr > hojeStr;
@@ -205,15 +211,19 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
 
     if (ehDiaFuturo) {
       tagStatus = { texto: "Não Iniciado", classe: "bg-surface-soft text-subtle border border-line italic font-normal" };
+    } else if (progressoHoje) {
+      const texto = !temRegistroValido ? "Não iniciado"
+        : !turnoAberto && desvio >= -TOLERANCIA_JORNADA ? "Jornada Completa" : "Em andamento";
+      tagStatus = { texto, classe: "bg-info-soft text-info-ink border border-info-line" };
     } else if (ehDiaUtil) {
       if (!temRegistroValido) {
         tagStatus = { texto: "Falta Sem Justificativa", classe: "bg-danger-soft text-danger-ink border border-danger-line font-bold" };
       } else if (dia.feriados.length > 0) {
         tagStatus = { texto: "Feriado / Recesso", classe: "bg-warning-soft text-warning-ink border border-warning-line font-semibold" };
       } else {
-        if (Math.abs(desvio) <= TOLERANCIA_CLT) {
+        if (Math.abs(desvio) <= TOLERANCIA_JORNADA) {
           tagStatus = { texto: "Jornada Completa", classe: "bg-info-soft text-info-ink border border-info-line" };
-        } else if (desvio > TOLERANCIA_CLT) {
+        } else if (desvio > TOLERANCIA_JORNADA) {
           tagStatus = { texto: `H. Extra (+${formatarMinutos(desvio)})`, classe: "bg-success-soft text-success-ink border border-success-line" };
         } else {
           tagStatus = { texto: `Incompleta (${formatarMinutos(Math.abs(desvio))})`, classe: "bg-danger-soft text-danger-ink border border-danger-line" };
@@ -227,14 +237,14 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
       }
     }
 
-    if (dia.atestados.length > 0 && totalCompensado >= MINUTOS_ESPERADOS_DIARIOS) {
+    if (!progressoHoje && dia.atestados.length > 0 && totalCompensado >= MINUTOS_JORNADA_DIARIA) {
       tagStatus = { texto: "Abonado pelo Art. 58", classe: "bg-violet-soft text-violet-ink border border-violet-line" };
     }
 
     const ehFaltaMeioSemana = ehDiaUtil && tagStatus.texto === "Falta Sem Justificativa";
-    const ehIncompletoMeioSemana = ehDiaUtil && tagStatus.texto.startsWith("Incompleta");
+    const ehIncompletoMeioSemana = ehDiaUtil && (tagStatus.texto.startsWith("Incompleta") || (progressoHoje && desvio < -TOLERANCIA_JORNADA));
 
-    return { totalCompensado, ehDiaUtil, temRegistroValido, ehDiaFuturo, tagStatus, ehFaltaMeioSemana, ehIncompletoMeioSemana };
+    return { totalCompensado, trabalhado, progressoHoje, turnoAberto, ehDiaUtil, temRegistroValido, ehDiaFuturo, tagStatus, ehFaltaMeioSemana, ehIncompletoMeioSemana };
   }
 
   // --- Bloco de ações (usado no fim de cada card e na célula "Ações" da tabela) ---
@@ -252,7 +262,7 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
           </button>
         )}
 
-        {ehFaltaMeioSemana && (
+        {(ehFaltaMeioSemana || (ehDiaUtil && dia.dataStr === hojeStr && !dia.batidasFisicas.length && !dia.atestados.length && !dia.feriados.length)) && (
           <button
             onClick={() => handleMarcarFeriado(dia.dataStr)}
             className="mobile-touch-target text-[11px] bg-surface hover:bg-warning-soft text-secondary hover:text-warning-ink border border-line hover:border-warning-line px-2 py-1 rounded transition-all font-medium flex items-center gap-1 shadow-sm cursor-pointer"
@@ -267,6 +277,13 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
             className="mobile-touch-target text-[11px] bg-surface hover:bg-violet-soft text-secondary hover:text-violet-ink border border-line hover:border-violet-line px-2 py-1 rounded transition-all font-medium flex items-center gap-1 shadow-sm cursor-pointer"
           >
             <FilePlus2 size={12} /> + Atestado
+          </button>
+        )}
+
+        {ehDiaUtil && dia.dataStr < hojeStr && !dia.feriados.length && dia.batidasFisicas.length < 4 && (
+          <button type="button" onClick={() => setDiaACompletar(dia)}
+            className="mobile-touch-target flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] font-medium text-info-ink hover:bg-info-soft">
+            <ListChecks size={12} aria-hidden="true" /> Completar jornada
           </button>
         )}
 
@@ -301,7 +318,7 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
           <tbody>
             {listaDatasOrdenadas.length > 0 ? (
               listaDatasOrdenadas.map((dia) => {
-                const { totalCompensado, ehDiaUtil, ehDiaFuturo, temRegistroValido, tagStatus, ehFaltaMeioSemana, ehIncompletoMeioSemana } = montarDadosLinha(dia);
+                const { totalCompensado, trabalhado, progressoHoje, turnoAberto, ehDiaUtil, ehDiaFuturo, temRegistroValido, tagStatus, ehFaltaMeioSemana, ehIncompletoMeioSemana } = montarDadosLinha(dia);
 
                 return (
                   <tr key={dia.dataStr} className="border-b hover:bg-surface-soft/70 transition-colors">
@@ -315,7 +332,7 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
                     <td className="p-2">
                       <div className="grid grid-cols-2 gap-1.5 items-center">
                         {dia.batidasFisicas.map((ponto, idx) => {
-                          const horaFormatada = new Date(ponto.dataHora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                          const horaFormatada = new Date(ponto.dataHora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: FUSO_PONTO });
                           const ehEntrada = idx % 2 === 0;
 
                           return (
@@ -372,18 +389,18 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
                         )}
 
                         {dia.batidasFisicas.length % 2 !== 0 && !ehDiaFuturo && (
-                          <span className="text-[11px] bg-warning-soft text-warning-ink border border-warning-line px-1.5 py-0.5 rounded animate-pulse font-medium">
-                            Falta Saída
+                          <span className={`text-[11px] border px-1.5 py-0.5 rounded font-medium ${turnoAberto ? "bg-info-soft text-info-ink border-info-line" : "bg-warning-soft text-warning-ink border-warning-line"}`}>
+                            {turnoAberto ? "Turno em aberto" : "Falta Saída"}
                           </span>
                         )}
                       </div>
                     </td>
 
                     <td className="p-4 text-center font-semibold font-mono text-foreground whitespace-nowrap">
-                      {dia.feriados.length > 0 || ehDiaFuturo ? "0h 00m" : formatarMinutos(totalCompensado)}
+                      {progressoHoje ? <ProgressoJornada minutos={totalCompensado} /> : dia.feriados.length > 0 || ehDiaFuturo ? "0h 00m" : formatarMinutos(totalCompensado)}
                       {dia.minutosAtestado > 0 && (
                         <span className="text-[10px] text-violet-ink font-sans block font-normal">
-                          (Físico: {formatarMinutos(dia.minutosTrabalhados)})
+                          (Físico: {formatarMinutos(trabalhado)})
                         </span>
                       )}
                     </td>
@@ -417,7 +434,7 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
       <div className="md:hidden divide-y">
         {listaDatasOrdenadas.length > 0 ? (
           listaDatasOrdenadas.map((dia) => {
-            const { totalCompensado, ehDiaUtil, ehDiaFuturo, temRegistroValido, tagStatus, ehFaltaMeioSemana, ehIncompletoMeioSemana } = montarDadosLinha(dia);
+            const { totalCompensado, trabalhado, progressoHoje, turnoAberto, ehDiaUtil, ehDiaFuturo, temRegistroValido, tagStatus, ehFaltaMeioSemana, ehIncompletoMeioSemana } = montarDadosLinha(dia);
 
             return (
               <div key={dia.dataStr} className="p-4 space-y-3">
@@ -440,10 +457,10 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
                 <div className="flex items-center justify-between text-sm bg-surface-soft rounded-lg px-3 py-2">
                   <span className="text-muted">Total Computado</span>
                   <span className="font-semibold font-mono text-foreground">
-                    {dia.feriados.length > 0 || ehDiaFuturo ? "0h 00m" : formatarMinutos(totalCompensado)}
+                    {progressoHoje ? <ProgressoJornada minutos={totalCompensado} /> : dia.feriados.length > 0 || ehDiaFuturo ? "0h 00m" : formatarMinutos(totalCompensado)}
                     {dia.minutosAtestado > 0 && (
                       <span className="text-[10px] text-violet-ink font-sans block font-normal text-right">
-                        (Físico: {formatarMinutos(dia.minutosTrabalhados)})
+                        (Físico: {formatarMinutos(trabalhado)})
                       </span>
                     )}
                   </span>
@@ -452,7 +469,7 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
                 {/* Marcações */}
                 <div className="flex flex-wrap gap-1.5">
                   {dia.batidasFisicas.map((ponto, idx) => {
-                    const horaFormatada = new Date(ponto.dataHora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                    const horaFormatada = new Date(ponto.dataHora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: FUSO_PONTO });
                     const ehEntrada = idx % 2 === 0;
 
                     return (
@@ -510,7 +527,7 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
 
                   {dia.batidasFisicas.length % 2 !== 0 && !ehDiaFuturo && (
                     <span className="text-[11px] bg-warning-soft text-warning-ink border border-warning-line px-1.5 py-0.5 rounded font-medium">
-                      Falta Saída
+                      {turnoAberto ? "Turno em aberto" : "Falta Saída"}
                     </span>
                   )}
                 </div>
@@ -538,6 +555,10 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
         dadosEdicao={pontoSelecionado}
       />
 
+      {diaACompletar && <ModalCompletarJornada colaboradorId={colaboradorId} dia={diaACompletar.dataStr}
+        registrados={diaACompletar.batidasFisicas.map(({ dataHora }) =>
+          new Date(dataHora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: FUSO_PONTO }))}
+        fechar={() => { setDiaACompletar(undefined); router.refresh(); }} />}
       <ModalCriarPonto
         colaboradorId={colaboradorId}
         isOpen={isCriarPontoOpen}
@@ -625,4 +646,12 @@ export default function TabelaHistoricoPonto({ pontosIniciais, nomeColaborador, 
       )}
     </div>
   );
+}
+
+function ProgressoJornada({ minutos }: { minutos: number }) {
+  return <span className="inline-grid gap-1 text-info-ink">
+    <span>{formatarMinutos(minutos)} / {formatarMinutos(MINUTOS_JORNADA_DIARIA)}</span>
+    <progress aria-label="Progresso da jornada de hoje" value={Math.min(minutos, MINUTOS_JORNADA_DIARIA)}
+      max={MINUTOS_JORNADA_DIARIA} className="h-1.5 w-full accent-blue-500" />
+  </span>;
 }

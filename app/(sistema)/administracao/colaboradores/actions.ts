@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache"; // Importante para atualizar a tela
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { bloquearAlteracoesDeAcesso } from '@/lib/gestao-acessos';
+import { dataPonto, FUSO_PONTO } from '@/lib/relatorioPonto';
 
 interface Pontos {
   id: number;
@@ -213,6 +214,50 @@ export async function adicionarPontoManual(formData: FormData) {
       },
     },
   });
+}
+
+export async function completarJornada(colaboradorId: number, dia: string, horarios: string[]) {
+  await exigirUsuario(['ADMIN']);
+  const inicio = new Date(`${dia}T00:00:00-03:00`);
+  if (!Number.isSafeInteger(colaboradorId) || colaboradorId <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(dia)
+    || !Number.isFinite(+inicio) || dataPonto(inicio) !== dia || dia >= dataPonto(new Date())
+    || !Array.isArray(horarios) || horarios.length < 1 || horarios.length > 4
+    || horarios.some(hora => typeof hora !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(hora))) {
+    return { sucesso: false, erro: 'Informe horários válidos de uma jornada já encerrada.' };
+  }
+  const fim = new Date(`${dia}T23:59:59.999-03:00`);
+  const horaLocal = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO_PONTO, hour: '2-digit', minute: '2-digit' });
+  try {
+    const resultado = await prisma.$transaction(async tx => {
+      const colaborador = await tx.colaborador.findUniqueOrThrow({ where: { id: colaboradorId }, select: { cpf: true } });
+      const atuais = await tx.ponto.findMany({
+        where: { cpf: colaborador.cpf, dataHora: { gte: inicio, lte: fim } },
+        select: { dataHora: true, tipo: true },
+      });
+      const fisicos = atuais.filter(p => !p.tipo.startsWith('Atestado'));
+      if (fisicos.some(p => p.tipo !== 'Entrada' && p.tipo !== 'Saida') || fisicos.length + horarios.length !== 4) {
+        return { sucesso: false, erro: 'As marcações do dia mudaram ou existe um feriado. Confira os registros.' };
+      }
+      const anotados = fisicos.map(p => ({ ...p, existente: true }));
+      const faltantes = horarios.map(hora => ({ dataHora: new Date(`${dia}T${hora}:00-03:00`), tipo: '', existente: false }));
+      const jornada = [...anotados, ...faltantes].sort((a, b) => +a.dataHora - +b.dataHora);
+      if (new Set(jornada.map(p => horaLocal.format(p.dataHora))).size !== 4) {
+        return { sucesso: false, erro: 'Use quatro horários distintos.' };
+      }
+      const tipo = (indice: number) => indice % 2 === 0 ? 'Entrada' : 'Saida';
+      if (jornada.some((p, i) => p.existente && p.tipo !== tipo(i))) {
+        return { sucesso: false, erro: 'Confira a ordem de entrada e saída com as marcações já registradas.' };
+      }
+      await tx.ponto.createMany({ data: jornada.flatMap((p, i) => p.existente ? [] : [{
+        cpf: colaborador.cpf, tipo: tipo(i), dataHora: p.dataHora,
+      }]) });
+      return { sucesso: true };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (resultado.sucesso) revalidatePath(`${caminhoColaboradores}/${colaboradorId}`);
+    return resultado;
+  } catch {
+    return { sucesso: false, erro: 'Não foi possível confirmar as marcações. Atualize o relatório e tente novamente.' };
+  }
 }
 
 
