@@ -23,12 +23,14 @@ async function obter(caminho, arquivo = false) {
     try {
       resposta = await fetch(api + '/1' + caminho, { headers, signal: AbortSignal.timeout(arquivo ? 180_000 : 30_000) });
       if (resposta.ok) return arquivo ? resposta : await resposta.json();
-      await resposta.body?.cancel();
       if (resposta.status !== 429 && resposta.status < 500) {
+        const dados = await resposta.json().catch(() => null);
         const erro = new Error(`Trello HTTP ${resposta.status}`);
         erro.status = resposta.status;
+        erro.codigo = dados?.error;
         throw erro;
       }
+      await resposta.body?.cancel();
     } catch (erro) {
       if (erro.status || tentativa >= 4) throw erro;
     }
@@ -143,8 +145,11 @@ async function importarPeriodo(quadro, inicio, fim, telefones) {
     checklists: 'all', attachments: 'true', attachment_fields: camposAnexo, actions: 'commentCard,copyCommentCard', actions_limit: '1000',
     action_memberCreator_fields: 'fullName,username',
   });
-  const cartoes = await obter(`/boards/${quadro}/cards/all?${consulta}`);
-  if (cartoes.length >= 1000) {
+  const cartoes = await obter(`/boards/${quadro}/cards/all?${consulta}`).catch(erro => {
+    if (erro.codigo !== 'API_TOO_MANY_CARDS_REQUESTED') throw erro;
+    return null;
+  });
+  if (!cartoes || cartoes.length >= 1000) {
     const meio = Math.floor((inicio + fim) / 2000) * 1000;
     if (meio <= inicio) throw new Error('Intervalo de importação atingiu o limite do Trello.');
     await importarPeriodo(quadro, meio, fim, telefones);
