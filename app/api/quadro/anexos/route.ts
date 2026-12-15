@@ -100,3 +100,33 @@ export async function GET(request: Request) {
     'X-Content-Type-Options': 'nosniff',
   } });
 }
+
+export async function DELETE(request: Request) {
+  const usuario = await obterUsuarioSessao();
+  if (usuario?.role !== 'ADMIN' || !mesmaOrigem(request)) return erro('Acesso não autorizado.', 403);
+  const id = new URL(request.url).searchParams.get('id');
+  if (!idQuadro(id)) return erro('Anexo indisponível.', 404);
+  try {
+    const anexo = await prisma.$transaction(async tx => {
+      const registro = await tx.quadroAnexo.findFirst({ where: { id, cartao: { arquivadoEm: null } },
+        select: { nome: true, cartaoId: true, arquivoLocal: true, cartao: { select: { origemTrello: true } } } });
+      if (!registro || (quadroTrelloAtivo() && registro.cartao.origemTrello)) return null;
+      const exclusao = await tx.quadroAnexo.deleteMany({ where: { id, cartao: { arquivadoEm: null } } });
+      if (!exclusao.count) return null;
+      await tx.quadroComentario.create({ data: { cartaoId: registro.cartaoId,
+        ...dadosAtividadeQuadro(usuario, `Excluiu o anexo “${registro.nome}”.`),
+      } });
+      return registro;
+    });
+    if (!anexo) return erro('Anexo indisponível para exclusão.', 404);
+    const pasta = armazenamento();
+    if (pasta && anexo.arquivoLocal) {
+      await unlink(join(pasta, id)).catch(falha => {
+        if (falha.code !== 'ENOENT') console.error('Quadro: não foi possível limpar o arquivo de um anexo excluído.', id, falha.code);
+      });
+    }
+    return new Response(null, { status: 204, headers: privado });
+  } catch {
+    return erro('Não foi possível excluir o anexo.', 503);
+  }
+}

@@ -139,7 +139,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
         <section className={secao}>
           <h2 className="flex items-center gap-2 font-bold"><Paperclip size={17} aria-hidden="true" /> Anexos</h2>
           {!somenteLeitura && <EnviarAnexo cartao={id} />}
-          <AnexosCartao anexos={cartao.anexos} />
+          <AnexosCartao anexos={cartao.anexos} podeExcluir={usuario.role === 'ADMIN' && !somenteLeitura && !origem} />
         </section>
       </div>
 
@@ -187,7 +187,13 @@ export default async function CartaoQuadro({ params, searchParams }: {
                   {comentario.atividade && <><History size={13} aria-hidden="true" className="text-info-ink" /><span className="sr-only">Atividade </span></>}
                   {comentario.autor}
                 </strong>
-                <time dateTime={comentario.criadoEm.toISOString()} className="text-xs text-muted">{data.format(comentario.criadoEm)}</time>
+                <div className="flex items-center gap-1">
+                  <time dateTime={comentario.criadoEm.toISOString()} className="text-xs text-muted">{data.format(comentario.criadoEm)}</time>
+                  {!comentario.atividade && !somenteLeitura && !origem && <FormularioQuadro operacao="excluirComentario" cartao={id}>
+                    <input type="hidden" name="comentario" value={comentario.id} />
+                    <LixeiraQuadro rotulo="Excluir comentário" confirmar="Excluir este comentário?" />
+                  </FormularioQuadro>}
+                </div>
               </div>
               <p className={`whitespace-pre-wrap break-words ${comentario.atividade ? 'text-muted' : ''}`}>{comentario.texto}</p>
             </li>)}

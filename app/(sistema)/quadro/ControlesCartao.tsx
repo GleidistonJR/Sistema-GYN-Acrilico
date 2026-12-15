@@ -21,10 +21,11 @@ export function MarcarItemQuadro({ titulo, grupo, concluido, somenteLeitura = fa
   </label>;
 }
 
-export function LixeiraQuadro({ rotulo }: { rotulo: string }) {
+export function LixeiraQuadro({ rotulo, confirmar }: { rotulo: string; confirmar?: string }) {
   const { pending } = useFormStatus();
   const Icone = pending ? LoaderCircle : Trash2;
   return <button type="submit" disabled={pending} aria-label={rotulo} title={rotulo}
+    onClick={confirmar ? evento => { if (!window.confirm(confirmar)) evento.preventDefault(); } : undefined}
     className="grid size-9 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger-ink disabled:opacity-60">
     <Icone size={16} aria-hidden="true" className={pending ? 'animate-spin' : undefined} />
   </button>;

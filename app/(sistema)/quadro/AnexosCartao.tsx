@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Download, ExternalLink, Eye, File, ImageIcon, X } from 'lucide-react';
+import { Download, ExternalLink, Eye, File, ImageIcon, Trash2, X } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { mimePreviaQuadro } from '@/lib/quadro';
 import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import AnexoPdf from '../AnexoPdf';
@@ -50,18 +51,60 @@ function AnexoImagem({ nome, url, previa }: { nome: string; url: string; previa:
   </>;
 }
 
-export default function AnexosCartao({ anexos }: { anexos: { id: string; nome: string; mime: string; urlExterna?: string | null }[] }) {
-  if (!anexos.length) return <p className="text-sm text-muted">Sem anexos.</p>;
+function ExcluirAnexo({ url, nome, aoExcluir }: { url: string; nome: string; aoExcluir: () => void }) {
+  const [pendente, setPendente] = useState(false);
+  const [falha, setFalha] = useState('');
+  const bloqueado = useRef(false);
+  async function excluir() {
+    if (bloqueado.current || !window.confirm(`Excluir o anexo “${nome}”?`)) return;
+    bloqueado.current = true;
+    setPendente(true);
+    setFalha('');
+    try {
+      const resposta = await fetch(url, { method: 'DELETE' });
+      if (!resposta.ok) {
+        const dados = await resposta.json().catch(() => null);
+        throw new Error(dados?.erro || 'Não foi possível excluir o anexo.');
+      }
+      aoExcluir();
+    } catch (erro) {
+      setFalha(erro instanceof Error ? erro.message : 'Não foi possível excluir o anexo.');
+    } finally {
+      bloqueado.current = false;
+      setPendente(false);
+    }
+  }
+  return <div className="shrink-0">
+    <button type="button" onClick={() => void excluir()} disabled={pendente} aria-label={`Excluir anexo ${nome}`} title="Excluir anexo"
+      className="grid size-9 place-items-center rounded-md text-muted hover:bg-danger-soft hover:text-danger-ink disabled:opacity-60">
+      <Trash2 size={16} aria-hidden="true" />
+    </button>
+    {falha && <span role="alert" className="block max-w-28 break-words text-xs text-danger-ink">{falha}</span>}
+  </div>;
+}
+
+export default function AnexosCartao({ anexos, podeExcluir }: {
+  anexos: { id: string; nome: string; mime: string; urlExterna?: string | null }[]; podeExcluir: boolean;
+}) {
+  const router = useRouter();
+  const [excluidos, setExcluidos] = useState<string[]>([]);
+  const visiveis = anexos.filter(anexo => !excluidos.includes(anexo.id));
+  if (!visiveis.length) return <p className="text-sm text-muted">Sem anexos.</p>;
   return <ul className="divide-y divide-line">
-    {anexos.map(anexo => {
+    {visiveis.map(anexo => {
       const url = `/api/quadro/anexos?id=${encodeURIComponent(anexo.id)}`;
       const previa = `${url}&visualizar=1`;
+      const excluir = podeExcluir && <ExcluirAnexo url={url} nome={anexo.nome} aoExcluir={() => {
+        setExcluidos(atuais => [...atuais, anexo.id]);
+        router.refresh();
+      }} />;
       if (anexo.urlExterna) return <li key={anexo.id} className="flex items-center gap-2 py-2">
         <span className={miniatura}><File size={20} aria-hidden="true" /></span>
         <span className="min-w-0 flex-1 break-words text-sm">{anexo.nome}</span>
         <a href={anexo.urlExterna} target="_blank" rel="noopener noreferrer" aria-label={`Abrir link ${anexo.nome}`} className={acao}>
           <ExternalLink size={17} aria-hidden="true" />
         </a>
+        {excluir}
       </li>;
       return <li key={anexo.id} className="flex items-center gap-2 py-2">
         {anexo.mime === 'application/pdf' ? <AnexoPdf url={url} urlVisualizacao={previa} nome={anexo.nome} compacto />
@@ -73,6 +116,7 @@ export default function AnexosCartao({ anexos }: { anexos: { id: string; nome: s
         <a href={url} download aria-label={`Baixar ${anexo.nome}`} title="Baixar" className={acao}>
           <Download size={17} aria-hidden="true" />
         </a>
+        {excluir}
       </li>;
     })}
   </ul>;

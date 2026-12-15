@@ -296,6 +296,14 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             await tx.quadroComentario.create({ data: { cartaoId: id, autorId: usuario.id,
               autor: (usuario.colaborador?.nome || usuario.apelido || usuario.email).slice(0, 160), texto: campo(form, 'comentário', 4000) } });
             break;
+          case 'excluirComentario': {
+            const removido = await tx.quadroComentario.deleteMany({
+              where: { id: identificador(form, 'comentario'), cartaoId: id, atividade: false },
+            });
+            if (!removido.count) throw new Error('Comentário indisponível para exclusão.');
+            await registrar('Excluiu um comentário.');
+            break;
+          }
           case 'etiqueta': {
             const etiqueta = identificador(form, 'etiqueta');
             const marcada = form.get('marcada') === '1';
