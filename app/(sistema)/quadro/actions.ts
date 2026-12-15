@@ -10,6 +10,7 @@ import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCarta
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro } from '@/lib/vendedoresQuadro';
 import { chaveCartaoLocal } from '@/lib/chaveCartao';
 import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
+import { idsOrdenadosDaColuna } from '@/lib/cartoesQuadro';
 
 function campo(form: FormData, chave: string, limite: number, opcional = false) {
   const bruto = form.get(chave);
@@ -46,7 +47,7 @@ export async function lembrarColunaRecolhida(id: string, recolhida: boolean) {
 
 export async function ordenarColunaQuadro(id: string, ordem: string) {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
-  if (!idQuadro(id) || !ordemColunaQuadro(ordem)) return { erro: 'Opção de ordenação inválida.' };
+  if (!idQuadro(id) || !ordemColunaQuadro(ordem) || ordem === 'manual') return { erro: 'Opção de ordenação inválida.' };
   try {
     const atualizada = await prisma.$executeRaw`
       UPDATE "User"
@@ -187,6 +188,30 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         if (referencia) await tx.quadroColuna.updateMany({ where: { posicao: { gte: posicao } }, data: { posicao: { increment: 1 } } });
         await tx.quadroColuna.create({ data: { nome, posicao } });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } else if (operacao === 'reordenarCartao') {
+      const coluna = identificador(form, 'coluna');
+      const cartao = identificador(form, 'cartao');
+      const referencia = identificador(form, 'referencia');
+      const lado = form.get('lado');
+      if (cartao === referencia || (lado !== 'antes' && lado !== 'depois')) return { erro: 'Posição inválida.' };
+      await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${usuario.id} FOR UPDATE`;
+        const atual = await idsOrdenadosDaColuna(tx, usuario.id, coluna);
+        const origem = atual.indexOf(cartao);
+        if (origem < 0) throw new Error('O cartão não está mais nesta coluna.');
+        const ordem = atual.filter(id => id !== cartao);
+        const destino = ordem.indexOf(referencia);
+        if (destino < 0) throw new Error('A posição do cartão mudou. Tente novamente.');
+        const posicao = destino + Number(lado === 'depois');
+        if (posicao === origem) return;
+        ordem.splice(posicao, 0, cartao);
+        const posicoes = Object.fromEntries(ordem.map((id, indice) => [id, indice]));
+        await tx.$executeRaw`
+          UPDATE "User" SET "quadroOrdenacaoColunas" =
+            jsonb_set("quadroOrdenacaoColunas", ARRAY[${coluna}]::text[], ${JSON.stringify(posicoes)}::jsonb)
+          WHERE id = ${usuario.id}
+        `;
+      });
     } else if (operacao === 'reordenarColuna') {
       const id = identificador(form, 'coluna');
       const antes = form.has('antes') ? identificador(form, 'antes') : undefined;

@@ -3,10 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, CalendarDays, MessageSquare, Paperclip, UserRound } from 'lucide-react';
 import type { CartaoResumido, PaginaColuna } from '@/lib/cartoesQuadro';
-import { corEtiquetaQuadro, nomeResponsavelQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { corEtiquetaQuadro, nomeResponsavelQuadro, rotuloEntregaQuadro, situacaoDataEntregaQuadro } from '@/lib/quadro';
 import { CartaoNoQuadro } from './InteracoesQuadro';
 
-export default function CartoesColuna({ coluna, nome, inicial }: { coluna: string; nome: string; inicial: PaginaColuna }) {
+const estiloEntrega = {
+  hoje: { classe: 'bg-warning-soft text-warning-ink', rotulo: 'Entrega hoje' },
+  atrasada: { classe: 'bg-danger-soft text-danger-ink', rotulo: 'Entrega atrasada' },
+  programada: { classe: 'bg-info-soft text-info-ink', rotulo: 'Data de entrega' },
+};
+
+export default function CartoesColuna({ coluna, nome, inicial, hoje }: { coluna: string; nome: string; inicial: PaginaColuna; hoje: string }) {
   const [extras, setExtras] = useState<CartaoResumido[]>([]);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState(false);
@@ -54,18 +60,20 @@ export default function CartoesColuna({ coluna, nome, inicial }: { coluna: strin
   const cartoes = [...new Map([...extras, ...inicial.cartoes].map(cartao => [cartao.id, cartao])).values()];
   const iniciais = new Set(inicial.cartoes.map(cartao => cartao.id));
   const ordenados = [...inicial.cartoes, ...cartoes.filter(cartao => !iniciais.has(cartao.id))];
-  return <ul aria-label={`Cartões em ${nome}`} tabIndex={0} className="min-h-0 space-y-2 overflow-y-auto overscroll-y-contain">
+  return <ul data-lista-cartoes={coluna} aria-label={`Cartões em ${nome}`} tabIndex={0} className="min-h-0 space-y-2 overflow-y-auto overscroll-y-contain">
     {ordenados.map(cartao => {
       const { responsaveis } = cartao;
+      const entrega = cartao.entregaEm ? new Date(cartao.entregaEm) : null;
+      const estilo = entrega ? estiloEntrega[situacaoDataEntregaQuadro(entrega, hoje, cartao.coluna.nome)] : null;
       return (
         <li key={cartao.id}>
               <CartaoNoQuadro id={cartao.id} coluna={coluna} espelho={cartao.espelho} arquivado={false}>
                 <p className="break-words text-sm font-semibold">{cartao.titulo}</p>
                 {(responsaveis.length > 0 || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                  {cartao.entregaEm && <span className="inline-flex items-center gap-1 rounded bg-info-soft px-1.5 py-0.5 text-info-ink">
+                  {entrega && estilo && <span title={estilo.rotulo} className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${estilo.classe}`}>
                     <CalendarDays size={13} aria-hidden="true" />
-                    <span className="sr-only">Entrega em </span>
-                    <time dateTime={cartao.entregaEm}>{rotuloEntregaQuadro.format(new Date(cartao.entregaEm))}</time>
+                    <span className="sr-only">{estilo.rotulo} </span>
+                    <time dateTime={cartao.entregaEm ?? undefined}>{rotuloEntregaQuadro.format(entrega)}</time>
                   </span>}
                   {responsaveis.length > 0 && <span className="inline-flex min-w-0 items-center gap-1"
                     title={responsaveis.join(', ')}>

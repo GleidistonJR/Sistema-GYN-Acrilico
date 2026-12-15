@@ -78,7 +78,7 @@ function OrdenarColuna({ id, nome, ordem }: { id: string; nome: string; ordem: O
     <div ref={menu} id={menuId} popover="auto" aria-label="Ordenar cartões"
       className="fixed inset-auto m-0 overflow-y-auto rounded-xl border border-line bg-surface p-2 text-foreground shadow-lg">
       <p className="px-2 pb-1 text-xs font-semibold text-muted">Ordenar cartões</p>
-      {Object.entries(ordensColunaQuadro).map(([valor, rotulo]) => <button key={valor} type="button" aria-pressed={ordem === valor}
+      {Object.entries(ordensColunaQuadro).filter(([valor]) => valor !== 'manual' || ordem === 'manual').map(([valor, rotulo]) => <button key={valor} type="button" aria-pressed={ordem === valor}
         disabled={pendente} className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-muted aria-pressed:text-info-ink"
         onClick={() => {
           setErro('');

@@ -19,9 +19,9 @@ export type CartaoResumido = {
 };
 export type PaginaColuna = { cartoes: CartaoResumido[]; total: number };
 
-export async function listarCartoesQuadro(usuarioId: string, coluna?: string, inicio = 0) {
+function rankingCartoesQuadro(usuarioId: string, coluna?: string) {
   const filtroColuna = coluna ? Prisma.sql`AND lista.id = ${coluna}::uuid` : Prisma.empty;
-  const linhas = await prisma.$queryRaw<{ cartao: string; coluna: string; espelho: boolean; total: number }[]>`
+  return Prisma.sql`
     WITH exibicoes AS (
       SELECT id AS cartao, "colunaId" AS coluna, FALSE AS espelho FROM "QuadroCartao"
       UNION ALL
@@ -29,6 +29,7 @@ export async function listarCartoesQuadro(usuarioId: string, coluna?: string, in
     ), ordenados AS (
       SELECT x.*, count(*) OVER (PARTITION BY x.coluna)::int AS total,
         row_number() OVER (PARTITION BY x.coluna ORDER BY
+          (u."quadroOrdenacaoColunas" -> x.coluna::text ->> x.cartao::text)::int ASC NULLS LAST,
           CASE WHEN o.ordem = 'antigos' THEN c."criadoEm" END ASC,
           CASE WHEN o.ordem = 'nome' THEN lower(translate(c.titulo,
             'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç',
@@ -43,6 +44,20 @@ export async function listarCartoesQuadro(usuarioId: string, coluna?: string, in
       CROSS JOIN LATERAL (SELECT u."quadroOrdenacaoColunas" ->> x.coluna::text AS ordem) o
       WHERE c."arquivadoEm" IS NULL AND NOT lista.arquivada AND NOT original.arquivada ${filtroColuna}
     )
+  `;
+}
+
+export async function idsOrdenadosDaColuna(tx: Prisma.TransactionClient, usuarioId: string, coluna: string) {
+  const linhas = await tx.$queryRaw<{ cartao: string }[]>`
+    ${rankingCartoesQuadro(usuarioId, coluna)}
+    SELECT cartao FROM ordenados ORDER BY posicao
+  `;
+  return linhas.map(linha => linha.cartao);
+}
+
+export async function listarCartoesQuadro(usuarioId: string, coluna?: string, inicio = 0) {
+  const linhas = await prisma.$queryRaw<{ cartao: string; coluna: string; espelho: boolean; total: number }[]>`
+    ${rankingCartoesQuadro(usuarioId, coluna)}
     SELECT cartao, coluna, espelho, total FROM ordenados WHERE posicao > ${inicio} AND posicao <= ${inicio + quantidadePagina}
     ORDER BY coluna, posicao
   `;

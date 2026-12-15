@@ -7,6 +7,7 @@ export function nomeResponsavelQuadro(nome: string, abreviar: boolean) {
 }
 
 export const ordensColunaQuadro = {
+  manual: 'Ordem manual',
   recentes: 'Data de criação (mais recentes primeiro)',
   antigos: 'Data de criação (mais antigos primeiro)',
   nome: 'Nome do cartão (A–Z)',
@@ -21,6 +22,12 @@ export function ordemColunaQuadro(valor: unknown): valor is OrdemColunaQuadro {
 
 export const dataEntregaQuadro = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 export const rotuloEntregaQuadro = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeZone: 'America/Sao_Paulo' });
+
+export function situacaoDataEntregaQuadro(entrega: Date, hoje: string, colunaOriginal: string) {
+  if (/^entregues?$/i.test(colunaOriginal.trim())) return 'programada';
+  const dia = dataEntregaQuadro.format(entrega);
+  return dia === hoje ? 'hoje' : dia < hoje ? 'atrasada' : 'programada';
+}
 
 export const coresEtiquetasQuadro = {
   blue: { nome: 'Azul', classe: 'bg-info-soft text-info-ink' },
