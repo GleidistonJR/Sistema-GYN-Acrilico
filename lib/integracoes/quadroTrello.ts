@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { arquivarEspelhoTrello, configuracaoTrello, dadosEditorTrello, quadroTrello, trello } from './trello';
 import { coresEtiquetasQuadro, type ResponsavelQuadro } from '@/lib/quadro';
+import { indexarTelefonesLocais, pedidoDoCartao } from '@/lib/integracoes/pedidosCliente.mjs';
 
 const idValido = (id: unknown): id is string => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);
 const camposCartao = 'id,idBoard,idList,name,desc,closed,labels,mirrorSourceId,shortLink,dateLastActivity,due,idMembers';
@@ -160,12 +161,20 @@ export function atualizarQuadroDoMes() {
 }
 
 async function sincronizarMes() {
+  return sincronizarIntervalo(inicioMes(), Math.ceil(Date.now() / 1000) * 1000 + 1000);
+}
+
+export async function importarHistoricoQuadroTrello(inicio: number, fim: number) {
+  return sincronizarIntervalo(inicio, fim, true);
+}
+
+async function sincronizarIntervalo(inicio: number, fim: number, historico = false) {
   const config = configQuadro();
   const quadro = await quadroTrello(config);
   const [listas, etiquetasRemotas, cartoes] = await Promise.all([
     trello<Lista[]>(config, `/boards/${quadro}/lists?filter=all&fields=name,pos,closed`),
     trello<Etiqueta[]>(config, `/boards/${quadro}/labels?fields=name,color&limit=1000`),
-    consultarCartoes(config, quadro, inicioMes(), Math.ceil(Date.now() / 1000) * 1000 + 1000),
+    consultarCartoes(config, quadro, inicio, fim),
   ]);
   const colunas = await importarListas(listas.sort((a, b) => a.pos - b.pos));
   const etiquetas = new Map();
@@ -173,18 +182,11 @@ async function sincronizarMes() {
     for (const etiqueta of etiquetasRemotas) etiquetas.set(etiqueta.id, await salvarEtiqueta(tx, etiqueta));
   }, { timeout: 30_000 });
   const originais = cartoes.filter(cartao => !cartao.mirrorSourceId && colunas.has(cartao.idList));
-  const espelhosPorOriginal = new Map<string, Cartao[]>();
-  for (const espelho of cartoes) {
-    if (!espelho.mirrorSourceId || espelho.closed) continue;
-    const lista = espelhosPorOriginal.get(espelho.mirrorSourceId) ?? [];
-    lista.push(espelho);
-    espelhosPorOriginal.set(espelho.mirrorSourceId, lista);
-  }
   const locais = new Map((await prisma.quadroCartao.findMany({
     where: { origemTrello: { in: originais.map(c => c.id) } }, select: {
       id: true, origemTrello: true, atalhoTrello: true, titulo: true, descricao: true, colunaId: true, arquivadoEm: true,
       responsavelIds: true, responsaveisTrello: true, responsavelVendaDefinido: true, entregaEm: true,
-      etiquetas: { select: { origemTrello: true } }, espelhos: { select: { origemTrello: true, colunaId: true } },
+      etiquetas: { select: { origemTrello: true } },
     },
   })).map(c => [c.origemTrello, c]));
   const [membros, vendedores] = await Promise.all([
@@ -210,26 +212,54 @@ async function sincronizarMes() {
         const local = semMudanca ? atual : await salvarCartao(tx, cartao, colunaOriginal, cartao.labels.flatMap(e => etiquetas.get(e.id) ?? []), responsaveis);
         const vendedorId = vendedores.get(cartao.id);
         if (vendedorId) await preencherResponsavelVenda(tx, local.id, vendedorId);
-        const espelhos = espelhosPorOriginal.get(cartao.id) ?? [];
-        const colunasEspelho = new Set(espelhos.flatMap(e => {
-          const coluna = colunas.get(e.idList);
-          return coluna && coluna !== local.colunaId ? [coluna] : [];
-        }));
-        if (atual?.espelhos.some(e => e.origemTrello && !colunasEspelho.has(e.colunaId))) await tx.quadroEspelho.deleteMany({
-          where: { cartaoId: local.id, origemTrello: { not: null }, colunaId: { notIn: [...colunasEspelho] } },
-        });
-        for (const espelho of espelhos) {
-          const colunaId = colunas.get(espelho.idList);
-          if (!colunaId || colunaId === local.colunaId) continue;
-          if (atual?.espelhos.some(e => e.origemTrello === espelho.id && e.colunaId === colunaId)) continue;
-          await tx.quadroEspelho.deleteMany({ where: { origemTrello: espelho.id, colunaId: { not: colunaId } } });
-          await tx.quadroEspelho.upsert({ where: { cartaoId_colunaId: { cartaoId: local.id, colunaId } },
-            create: { cartaoId: local.id, colunaId, origemTrello: espelho.id }, update: { origemTrello: espelho.id } });
-        }
       }
     }, { timeout: 30_000 });
   }
+  await sincronizarEspelhos(cartoes, colunas, inicio, fim);
+  if (historico && originais.length) {
+    const clientes = await prisma.cliente.findMany({ where: { telefone: { not: null } }, select: { id: true, telefone: true } });
+    const telefones = indexarTelefonesLocais(clientes);
+    const pedidos = originais.flatMap(cartao => pedidoDoCartao({ ...cartao, shortUrl: `https://trello.com/c/${cartao.shortLink}` }, undefined, telefones) ?? []);
+    for (let i = 0; i < pedidos.length; i += 100) {
+      await prisma.pedidoCliente.createMany({ data: pedidos.slice(i, i + 100), skipDuplicates: true });
+    }
+  }
   return originais.length;
+}
+
+async function sincronizarEspelhos(cartoes: Cartao[], colunas: Map<string, string>, inicio: number, fim: number) {
+  const ativos = cartoes.filter(cartao => idValido(cartao.mirrorSourceId) && !cartao.closed && colunas.has(cartao.idList));
+  const porId = new Map(ativos.map(cartao => [cartao.id, cartao]));
+  const [originais, anteriores] = await Promise.all([
+    prisma.quadroCartao.findMany({ where: { origemTrello: { in: [...new Set(ativos.map(cartao => cartao.mirrorSourceId!))] } },
+      select: { origemTrello: true, id: true, colunaId: true } }),
+    prisma.quadroEspelho.findMany({ where: { origemTrello: {
+      gte: Math.floor(inicio / 1000).toString(16).padStart(8, '0'),
+      lt: Math.floor(fim / 1000).toString(16).padStart(8, '0'),
+    } }, select: { cartaoId: true, colunaId: true, origemTrello: true } }),
+  ]);
+  const porOriginal = new Map(originais.map(cartao => [cartao.origemTrello, cartao]));
+  const remover = anteriores.filter(item => {
+    const atual = porId.get(item.origemTrello!);
+    const original = atual && porOriginal.get(atual.mirrorSourceId!);
+    return !atual || !original || item.cartaoId !== original.id || item.colunaId !== colunas.get(atual.idList);
+  });
+  for (let i = 0; i < remover.length; i += 20) {
+    await prisma.quadroEspelho.deleteMany({ where: { OR: remover.slice(i, i + 20) } });
+  }
+  const mantidos = new Set(anteriores.filter(item => !remover.includes(item)).map(item => item.origemTrello));
+  const incluir = ativos.filter(espelho => !mantidos.has(espelho.id));
+  for (let i = 0; i < incluir.length; i += 20) {
+    await prisma.$transaction(async tx => {
+      for (const espelho of incluir.slice(i, i + 20)) {
+        const original = porOriginal.get(espelho.mirrorSourceId!);
+        const colunaId = colunas.get(espelho.idList)!;
+        if (!original || colunaId === original.colunaId) continue;
+        await tx.quadroEspelho.upsert({ where: { cartaoId_colunaId: { cartaoId: original.id, colunaId } },
+          create: { cartaoId: original.id, colunaId, origemTrello: espelho.id }, update: { origemTrello: espelho.id } });
+      }
+    });
+  }
 }
 
 export async function buscarCartaoQuadroTrello(codigo: string) {

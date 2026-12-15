@@ -61,7 +61,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
 
   return <EdicaoTextoCartao id={id} titulo={cartao.titulo} descricao={cartao.descricao} incorporado={incorporado} somenteLeitura={somenteLeitura}>
   <article data-quadro-incorporado={incorporado || undefined} className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8">
-    {!incorporado && <VoltarAoQuadro href={arquivado ? '/quadro?arquivo=1' : '/quadro'} />}
+    {!incorporado && <VoltarAoQuadro href="/quadro" />}
     {falhaTrello && <p role="status" className="text-sm text-danger-ink">Trello indisponível. Atualize para voltar a editar.</p>}
     <header className="flex items-start justify-between gap-3 border-b border-line pb-4">
       <div className="min-w-0 flex-1">

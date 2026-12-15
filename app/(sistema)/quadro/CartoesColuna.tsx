@@ -1,0 +1,98 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeftRight, CalendarDays, MessageSquare, Paperclip, UserRound } from 'lucide-react';
+import type { CartaoResumido, PaginaColuna } from '@/lib/cartoesQuadro';
+import { corEtiquetaQuadro, nomeResponsavelQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { CartaoNoQuadro } from './InteracoesQuadro';
+
+export default function CartoesColuna({ coluna, nome, inicial }: { coluna: string; nome: string; inicial: PaginaColuna }) {
+  const [extras, setExtras] = useState<CartaoResumido[]>([]);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState(false);
+  const emCurso = useRef<AbortController>(null);
+  const rodape = useRef<HTMLButtonElement>(null);
+  const [inicio, setInicio] = useState(inicial.cartoes.length);
+  const restam = inicio < inicial.total;
+
+  const carregar = useCallback(async () => {
+    if (emCurso.current || !restam) return;
+    const controle = new AbortController();
+    emCurso.current = controle;
+    setErro(false);
+    setCarregando(true);
+    try {
+      const resposta = await fetch('/api/quadro/coluna?' + new URLSearchParams({ id: coluna, inicio: String(inicio) }), { signal: controle.signal });
+      if (!resposta.ok) throw new Error('Coluna indisponível.');
+      const pagina: PaginaColuna = await resposta.json();
+      if (controle.signal.aborted) return;
+      setExtras(anteriores => [...anteriores, ...pagina.cartoes]);
+      setInicio(pagina.cartoes.length ? inicio + pagina.cartoes.length : inicial.total);
+    } catch {
+      if (!controle.signal.aborted) setErro(true);
+    } finally {
+      if (emCurso.current === controle) emCurso.current = null;
+      if (!controle.signal.aborted) setCarregando(false);
+    }
+  }, [coluna, inicial.total, inicio, restam]);
+
+  useEffect(() => () => {
+    emCurso.current?.abort();
+    emCurso.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!restam || carregando || erro || !rodape.current) return;
+    const observador = new IntersectionObserver(registros => {
+      if (registros.some(registro => registro.isIntersecting)) void carregar();
+    });
+    observador.observe(rodape.current);
+    return () => observador.disconnect();
+  }, [carregar, carregando, erro, restam]);
+
+  if (!inicial.cartoes.length) return <p className="px-1 py-2 text-sm text-muted">Nenhum cartão.</p>;
+  const cartoes = [...new Map([...extras, ...inicial.cartoes].map(cartao => [cartao.id, cartao])).values()];
+  const iniciais = new Set(inicial.cartoes.map(cartao => cartao.id));
+  const ordenados = [...inicial.cartoes, ...cartoes.filter(cartao => !iniciais.has(cartao.id))];
+  return <ul aria-label={`Cartões em ${nome}`} tabIndex={0} className="min-h-0 space-y-2 overflow-y-auto overscroll-y-contain">
+    {ordenados.map(cartao => {
+      const { responsaveis } = cartao;
+      return (
+        <li key={cartao.id}>
+              <CartaoNoQuadro id={cartao.id} coluna={coluna} espelho={cartao.espelho} arquivado={false}>
+                <p className="break-words text-sm font-semibold">{cartao.titulo}</p>
+                {(responsaveis.length > 0 || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                  {cartao.entregaEm && <span className="inline-flex items-center gap-1 rounded bg-info-soft px-1.5 py-0.5 text-info-ink">
+                    <CalendarDays size={13} aria-hidden="true" />
+                    <span className="sr-only">Entrega em </span>
+                    <time dateTime={cartao.entregaEm}>{rotuloEntregaQuadro.format(new Date(cartao.entregaEm))}</time>
+                  </span>}
+                  {responsaveis.length > 0 && <span className="inline-flex min-w-0 items-center gap-1"
+                    title={responsaveis.join(', ')}>
+                    <UserRound size={13} className="shrink-0" aria-hidden="true" />
+                    <span className="break-words"><span className="sr-only">Responsáveis </span>
+                      {responsaveis.map(nome => nomeResponsavelQuadro(nome, responsaveis.length > 1)).join(', ')}</span>
+                  </span>}
+                </div>}
+                {!!cartao.etiquetas.length && <ul aria-label="Etiquetas" className="mt-2 flex flex-wrap gap-1">
+                  {cartao.etiquetas.map(etiqueta => <li key={etiqueta.id} className={`rounded px-1.5 py-0.5 text-xs ${corEtiquetaQuadro(etiqueta.cor).classe}`}>{etiqueta.nome}</li>)}
+                </ul>}
+                {cartao.espelho && <p className="mt-1 flex items-center gap-1 text-xs text-info-ink">
+                  <ArrowLeftRight size={13} aria-hidden="true" /> Original em {cartao.coluna.nome}
+                </p>}
+                {(cartao._count.comentarios > 0 || cartao._count.anexos > 0) && <div className="mt-2 flex gap-3 text-xs text-muted">
+                  {cartao._count.comentarios > 0 && <span className="flex items-center gap-1"><MessageSquare size={13} aria-hidden="true" />{cartao._count.comentarios} comentários</span>}
+                  {cartao._count.anexos > 0 && <span className="flex items-center gap-1"><Paperclip size={13} aria-hidden="true" />{cartao._count.anexos} anexos</span>}
+                </div>}
+              </CartaoNoQuadro>
+        </li>
+      );
+    })}
+    {restam && <li>
+      <button ref={rodape} type="button" onClick={() => void carregar()} disabled={carregando}
+        className="w-full rounded-md px-2 py-2 text-sm text-info-ink hover:bg-surface-soft disabled:opacity-60">
+        {carregando ? 'Carregando…' : erro ? 'Tentar carregar mais cartões' : 'Carregar mais cartões'}
+      </button>
+    </li>}
+  </ul>;
+}

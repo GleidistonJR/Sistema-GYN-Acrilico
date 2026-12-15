@@ -3,7 +3,6 @@ import { prisma } from '@/lib/prisma';
 import type { ResponsavelQuadro } from '@/lib/quadro';
 
 const perfilEquipe = ['ADMIN', 'USER'];
-const cargoVendedor = { startsWith: 'vendedor', mode: 'insensitive' } as const;
 const campos = { id: true, apelido: true, colaborador: { select: { nome: true } } } as const;
 type Pessoa = { id: string; apelido: string | null; colaborador: { nome: string } | null };
 
@@ -13,7 +12,7 @@ function responsavel(pessoa: Pessoa) {
 
 export async function listarVendedoresQuadro() {
   const equipe = await prisma.user.findMany({
-    where: { role: { in: perfilEquipe }, colaborador: { inativadoEm: null, cargo: cargoVendedor } }, select: campos,
+    where: { role: { in: perfilEquipe }, colaborador: { inativadoEm: null } }, select: campos,
   });
   return equipe.map(responsavel).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }

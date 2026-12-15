@@ -1,0 +1,67 @@
+import 'server-only';
+import { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
+
+const quantidadePagina = 20;
+const resumo = {
+  id: true, titulo: true, entregaEm: true, responsaveisSistema: true, responsavelIds: true, responsaveisTrello: true,
+  coluna: { select: { nome: true } },
+  etiquetas: { select: { id: true, nome: true, cor: true }, orderBy: { nome: 'asc' } },
+  _count: { select: { comentarios: true, anexos: true } },
+} as const;
+
+export type CartaoResumido = {
+  id: string; titulo: string; entregaEm: string | null; coluna: { nome: string }; espelho: boolean;
+  etiquetas: { id: string; nome: string; cor: string }[];
+  responsaveis: string[];
+  _count: { comentarios: number; anexos: number };
+};
+export type PaginaColuna = { cartoes: CartaoResumido[]; total: number };
+
+export async function listarCartoesQuadro(usuarioId: string, coluna?: string, inicio = 0) {
+  const filtroColuna = coluna ? Prisma.sql`AND lista.id = ${coluna}::uuid` : Prisma.empty;
+  const linhas = await prisma.$queryRaw<{ cartao: string; coluna: string; espelho: boolean; total: number }[]>`
+    WITH exibicoes AS (
+      SELECT id AS cartao, "colunaId" AS coluna, FALSE AS espelho FROM "QuadroCartao"
+      UNION ALL
+      SELECT "cartaoId", "colunaId", TRUE FROM "QuadroEspelho"
+    ), ordenados AS (
+      SELECT x.*, count(*) OVER (PARTITION BY x.coluna)::int AS total,
+        row_number() OVER (PARTITION BY x.coluna ORDER BY
+          CASE WHEN o.ordem = 'antigos' THEN c."criadoEm" END ASC,
+          CASE WHEN o.ordem = 'nome' THEN lower(translate(c.titulo,
+            'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç',
+            'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc')) END ASC,
+          CASE WHEN o.ordem = 'entrega' THEN c."entregaEm" END ASC NULLS LAST,
+          c."criadoEm" DESC, c.id) AS posicao
+      FROM exibicoes x
+      JOIN "QuadroCartao" c ON c.id = x.cartao
+      JOIN "QuadroColuna" lista ON lista.id = x.coluna
+      JOIN "QuadroColuna" original ON original.id = c."colunaId"
+      JOIN "User" u ON u.id = ${usuarioId}
+      CROSS JOIN LATERAL (SELECT u."quadroOrdenacaoColunas" ->> x.coluna::text AS ordem) o
+      WHERE c."arquivadoEm" IS NULL AND NOT lista.arquivada AND NOT original.arquivada ${filtroColuna}
+    )
+    SELECT cartao, coluna, espelho, total FROM ordenados WHERE posicao > ${inicio} AND posicao <= ${inicio + quantidadePagina}
+    ORDER BY coluna, posicao
+  `;
+  const cartoes = await prisma.quadroCartao.findMany({
+    where: { id: { in: [...new Set(linhas.map(linha => linha.cartao))] } }, select: resumo,
+  });
+  const pessoas = await responsaveisSistemaQuadro([...new Set(cartoes.flatMap(cartao => cartao.responsaveisSistema))]);
+  const porId = new Map(cartoes.map(cartao => [cartao.id, cartao]));
+  const paginas = new Map<string, PaginaColuna>();
+  for (const linha of linhas) {
+    const pagina = paginas.get(linha.coluna) ?? { cartoes: [], total: linha.total };
+    paginas.set(linha.coluna, pagina);
+    const cartao = porId.get(linha.cartao);
+    if (!cartao) continue;
+    pagina.cartoes.push({
+      id: cartao.id, titulo: cartao.titulo, coluna: cartao.coluna, espelho: linha.espelho,
+      entregaEm: cartao.entregaEm?.toISOString() ?? null, etiquetas: cartao.etiquetas, _count: cartao._count,
+      responsaveis: responsaveisVisiveisQuadro(cartao, pessoas).map(pessoa => pessoa.nome),
+    });
+  }
+  return paginas;
+}

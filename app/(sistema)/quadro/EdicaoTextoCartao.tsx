@@ -149,20 +149,21 @@ export function VoltarAoQuadro({ href }: { href: string }) {
 }
 
 export function ContatosCartao({ contatos }: { contatos: { id: string; nome: string; telefone: string | null }[] }) {
-  const { salvarTudo } = useEdicao();
   const rotulo = 'Abrir conversa no Atendimento';
   const icone = 'grid size-9 shrink-0 place-items-center rounded-lg border border-line text-info-ink hover:bg-surface-muted';
   const caminho = (id: string) => '/atendimento?cliente=' + encodeURIComponent(id);
   function link(contato: typeof contatos[number], unico: boolean) {
     const href = caminho(contato.id);
-    return <a key={contato.id} href={href} target="_top" className={unico ? icone : 'block rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted'}
+    return <a key={contato.id} href={href} target="_blank" rel="noopener noreferrer"
+      className={unico ? icone : 'block rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted'}
       aria-label={unico ? `${rotulo}: ${contato.nome}` : undefined} title={unico ? rotulo : undefined}
       onClick={evento => {
         if (evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
+        const janela = window.open('about:blank', '_blank', 'popup,width=1200,height=850');
+        if (!janela) return;
         evento.preventDefault();
-        void salvarTudo().then(ok => {
-          if (ok) (window.top ?? window).location.assign(href);
-        });
+        janela.opener = null;
+        janela.location.replace(new URL(href, window.location.origin).href);
       }}>
       {unico ? <MessageCircle size={17} aria-hidden="true" /> : <>{contato.nome}{contato.telefone && <span className="block text-xs text-muted">{contato.telefone}</span>}</>}
     </a>;
