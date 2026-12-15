@@ -29,11 +29,12 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
   const arquivo = busca.arquivo === '1';
   const pagina = typeof busca.p === 'string' && /^\d{1,4}$/.test(busca.p) ? Math.max(1, Number(busca.p)) : 1;
   const filtro = {
-    arquivadoEm: arquivo ? { not: null } : null,
+    ...(arquivo ? { OR: [{ arquivadoEm: { not: null } }, { coluna: { arquivada: true } }] } : { arquivadoEm: null }),
     ...(termo ? { titulo: { contains: termo.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const } } : {}),
   };
   const intervalo = { skip: (pagina - 1) * tamanhoPagina, take: tamanhoPagina + 1 };
   const colunas = await prisma.quadroColuna.findMany({
+    where: arquivo ? undefined : { arquivada: false },
     orderBy: [{ posicao: 'asc' }, { criadaEm: 'asc' }, { id: 'asc' }],
     include: {
       cartoes: { ...intervalo, where: filtro, orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], select: resumo },
@@ -78,6 +79,7 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
 
     <div className="mt-3 flex snap-x items-start overflow-x-auto pb-5">
       {colunas.map(coluna => {
+        if (arquivo && !coluna._count.cartoes && !coluna._count.espelhos) return null;
         const itens = [
           ...coluna.cartoes.slice(0, tamanhoPagina).map(cartao => ({ cartao, criadoEm: cartao.criadoEm, espelho: false })),
           ...coluna.espelhos.slice(0, tamanhoPagina).map(item => ({ ...item, espelho: true })),

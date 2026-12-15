@@ -34,7 +34,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
       anexos: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }] },
       etiquetas: { orderBy: { nome: 'asc' } },
     } }),
-    prisma.quadroColuna.findMany({ orderBy: [{ posicao: 'asc' }, { criadaEm: 'asc' }, { id: 'asc' }] }),
+    prisma.quadroColuna.findMany({ where: { arquivada: false }, orderBy: [{ posicao: 'asc' }, { criadaEm: 'asc' }, { id: 'asc' }] }),
     prisma.quadroEtiqueta.findMany({ orderBy: { nome: 'asc' } }),
   ]);
   if (!cartao) notFound();
@@ -140,7 +140,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
               </FormularioQuadro>}
             </li>)}
           </ul>}
-          {origem && !somenteLeitura && <a href={`https://trello.com/c/${origem}`} target="_blank" rel="noreferrer" className="inline-block text-sm font-semibold text-info-ink hover:underline">Criar espelho no Trello</a>}
+          {origem && cartao.atalhoTrello && !somenteLeitura && <a href={`https://trello.com/c/${encodeURIComponent(cartao.atalhoTrello)}`} target="_blank" rel="noreferrer" className="inline-block text-sm font-semibold text-info-ink hover:underline">Criar espelho no Trello</a>}
           {!origem && !somenteLeitura && espelhavel.length > 0 && <FormularioQuadro operacao="espelhar" cartao={id} className="flex flex-wrap gap-2 border-t border-line pt-3">
             <select name="coluna" required defaultValue="" aria-label="Coluna do novo espelho" className={`${campo} flex-1`}>
               <option value="" disabled>Coluna do novo espelho</option>

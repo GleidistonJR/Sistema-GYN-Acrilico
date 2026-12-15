@@ -186,7 +186,7 @@ export async function dadosEditorTrello(codigo: string) {
   ]);
   const espelhos = [...new Map([...abertos, ...quadro.financeiro].map(c => [c.id, c])).values()]
     .filter(c => !c.closed && c.mirrorSourceId === original.id && quadro.listas.some(lista => lista.id === c.idList && !lista.closed))
-    .map(c => ({ id: c.id, coluna: quadro.listas.find(lista => lista.id === c.idList)?.name ?? 'Financeiro' }));
+    .map(c => ({ id: c.id, listaId: c.idList, coluna: quadro.listas.find(lista => lista.id === c.idList)?.name ?? 'Financeiro' }));
   return { nome: original.name, descricao: original.desc, listaId: original.idList,
     etiquetasSelecionadas: original.idLabels, arquivado: original.closed, revisao: revisaoCartao(original),
     listas: quadro.listas.filter(lista => !lista.closed), etiquetas, espelhos };

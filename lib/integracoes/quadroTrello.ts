@@ -1,7 +1,7 @@
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { arquivarEspelhoTrello, configuracaoTrello, quadroTrello, trello } from './trello';
+import { arquivarEspelhoTrello, configuracaoTrello, dadosEditorTrello, quadroTrello, trello } from './trello';
 import { coresEtiquetasQuadro } from '@/lib/quadro';
 
 const idValido = (id: unknown): id is string => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);
@@ -29,8 +29,8 @@ function configQuadro() {
 
 async function importarListas(listas: Lista[]) {
   await prisma.$transaction(listas.map((lista, i) => prisma.quadroColuna.upsert({
-    where: { origemTrello: lista.id }, create: { origemTrello: lista.id, nome: lista.name.slice(0, 80), posicao: i },
-    update: { nome: lista.name.slice(0, 80), posicao: i },
+    where: { origemTrello: lista.id }, create: { origemTrello: lista.id, nome: lista.name.slice(0, 80), posicao: i, arquivada: lista.closed },
+    update: { nome: lista.name.slice(0, 80), posicao: i, arquivada: lista.closed },
   })));
   return new Map((await prisma.quadroColuna.findMany({ where: { origemTrello: { not: null } },
     select: { id: true, origemTrello: true } })).map(c => [c.origemTrello!, c.id]));
@@ -51,7 +51,7 @@ async function salvarEtiqueta(tx: Prisma.TransactionClient, etiqueta: Etiqueta) 
 }
 
 async function salvarCartao(tx: Prisma.TransactionClient, cartao: Cartao, colunaId: string, etiquetas: { id: string }[]) {
-  const dados = { titulo: cartao.name.slice(0, 160), descricao: (cartao.desc ?? '').slice(0, 16000), colunaId,
+  const dados = { titulo: cartao.name.slice(0, 160), descricao: (cartao.desc ?? '').slice(0, 16000), colunaId, atalhoTrello: cartao.shortLink,
     arquivadoEm: cartao.closed ? new Date(cartao.dateLastActivity ?? dataCartao(cartao.id)) : null };
   return tx.quadroCartao.upsert({
     where: { origemTrello: cartao.id },
@@ -72,6 +72,11 @@ async function consultarCartoes(config: Origem, quadro: string, a: number, b: nu
 
 let consultaAtual: { promessa: Promise<number>; expira: number } | undefined;
 
+function inicioMes() {
+  const mes = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', dateStyle: 'short' }).format(new Date()).slice(0, 7);
+  return +new Date(mes + '-01T00:00:00-03:00');
+}
+
 export function atualizarQuadroDoMes() {
   if (!quadroTrelloAtivo()) return Promise.resolve(0);
   if (consultaAtual && consultaAtual.expira > Date.now()) return consultaAtual.promessa;
@@ -84,11 +89,10 @@ export function atualizarQuadroDoMes() {
 async function sincronizarMes() {
   const config = configQuadro();
   const quadro = await quadroTrello(config);
-  const mes = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', dateStyle: 'short' }).format(new Date()).slice(0, 7);
   const [listas, etiquetasRemotas, cartoes] = await Promise.all([
     trello<Lista[]>(config, `/boards/${quadro}/lists?filter=all&fields=name,pos,closed`),
     trello<Etiqueta[]>(config, `/boards/${quadro}/labels?fields=name,color&limit=1000`),
-    consultarCartoes(config, quadro, +new Date(mes + '-01T00:00:00-03:00'), Math.ceil(Date.now() / 1000) * 1000 + 1000),
+    consultarCartoes(config, quadro, inicioMes(), Math.ceil(Date.now() / 1000) * 1000 + 1000),
   ]);
   const colunas = await importarListas(listas.sort((a, b) => a.pos - b.pos));
   const etiquetas = new Map();
@@ -105,7 +109,7 @@ async function sincronizarMes() {
   }
   const locais = new Map((await prisma.quadroCartao.findMany({
     where: { origemTrello: { in: originais.map(c => c.id) } }, select: {
-      id: true, origemTrello: true, titulo: true, descricao: true, colunaId: true, arquivadoEm: true,
+      id: true, origemTrello: true, atalhoTrello: true, titulo: true, descricao: true, colunaId: true, arquivadoEm: true,
       etiquetas: { select: { origemTrello: true } }, espelhos: { select: { origemTrello: true, colunaId: true } },
     },
   })).map(c => [c.origemTrello, c]));
@@ -117,7 +121,7 @@ async function sincronizarMes() {
         const idsEtiquetas = new Set(cartao.labels.map(e => e.id));
         const colunaOriginal = colunas.get(cartao.idList)!;
         const semMudanca = atual && atual.titulo === cartao.name.slice(0, 160) && atual.descricao === (cartao.desc ?? '').slice(0, 16000)
-          && atual.colunaId === colunaOriginal && Boolean(atual.arquivadoEm) === cartao.closed
+          && atual.colunaId === colunaOriginal && atual.atalhoTrello === cartao.shortLink && Boolean(atual.arquivadoEm) === cartao.closed
           && atual.etiquetas.length === idsEtiquetas.size && atual.etiquetas.every(e => e.origemTrello && idsEtiquetas.has(e.origemTrello));
         const local = semMudanca ? atual : await salvarCartao(tx, cartao, colunaOriginal, cartao.labels.flatMap(e => etiquetas.get(e.id) ?? []));
         const espelhos = espelhosPorOriginal.get(cartao.id) ?? [];
@@ -158,11 +162,12 @@ export async function buscarCartaoQuadroTrello(codigo: string) {
 export async function atualizarDetalhesQuadroTrello(codigo: string) {
   const { config, quadro, cartao } = await buscarCartaoQuadroTrello(codigo);
   const base = `/cards/${cartao.id}`;
-  const [comentarios, listas, checklists, anexos] = await Promise.all([
+  const [comentarios, listas, checklists, anexos, espelhosAntigos] = await Promise.all([
     trello<Comentario[]>(config, base + '/actions?filter=commentCard&limit=100&memberCreator=true&memberCreator_fields=fullName,username'),
     trello<Lista[]>(config, `/boards/${quadro}/lists?filter=all&fields=name,pos,closed`),
     trello<Checklist[]>(config, base + '/checklists'),
     trello<Anexo[]>(config, base + '/attachments?fields=name,mimeType,bytes,date,isUpload'),
+    +dataCartao(cartao.id) < inicioMes() ? dadosEditorTrello(cartao.id).then(dados => dados.espelhos, () => null) : null,
   ]);
   const colunas = await importarListas(listas.sort((a, b) => a.pos - b.pos));
   const colunaId = colunas.get(cartao.idList);
@@ -171,6 +176,16 @@ export async function atualizarDetalhesQuadroTrello(codigo: string) {
     const etiquetas = [];
     for (const etiqueta of cartao.labels) etiquetas.push(await salvarEtiqueta(tx, etiqueta));
     const local = await salvarCartao(tx, cartao, colunaId, etiquetas);
+    if (espelhosAntigos) {
+      await tx.quadroEspelho.deleteMany({ where: { cartaoId: local.id, origemTrello: { not: null, notIn: espelhosAntigos.map(e => e.id) } } });
+      for (const espelho of espelhosAntigos) {
+        const colunaEspelho = colunas.get(espelho.listaId);
+        if (!colunaEspelho || colunaEspelho === colunaId) continue;
+        await tx.quadroEspelho.deleteMany({ where: { origemTrello: espelho.id, colunaId: { not: colunaEspelho } } });
+        await tx.quadroEspelho.upsert({ where: { cartaoId_colunaId: { cartaoId: local.id, colunaId: colunaEspelho } },
+          create: { cartaoId: local.id, colunaId: colunaEspelho, origemTrello: espelho.id }, update: { origemTrello: espelho.id } });
+      }
+    }
     for (const comentario of comentarios) {
       const texto = comentario.data.text?.trim();
       if (!texto) continue;

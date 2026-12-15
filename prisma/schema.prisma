@@ -9,6 +9,7 @@ model QuadroColuna {
   criadaEm DateTime     @default(now())
   posicao  Int          @default(0)
   origemTrello String? @unique @db.VarChar(24)
+  arquivada Boolean @default(false)
   cartoes  QuadroCartao[]
   espelhos QuadroEspelho[]
 }
@@ -21,6 +22,7 @@ model QuadroCartao {
   criadoEm    DateTime           @default(now())
   arquivadoEm DateTime?
   origemTrello String?           @unique @db.VarChar(24)
+  atalhoTrello String?           @db.VarChar(24)
   coluna      QuadroColuna       @relation(fields: [colunaId], references: [id], onDelete: Restrict)
   comentarios QuadroComentario[]
   checklist   QuadroChecklist[]
