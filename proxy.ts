@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { obterUsuarioSessao, renovarSessaoPersistente } from '@/lib/sessao';
-import { PERFIS_ATENDIMENTO, PERFIS_CHAT_INTERNO, PERFIS_COMERCIAIS, PERFIS_REGISTRO_PONTO, PERFIS_RELATORIO_PONTO } from '@/lib/permissoes';
+import { PERFIS_ATENDIMENTO, PERFIS_CHAT_INTERNO, PERFIS_COMERCIAIS, PERFIS_QUADRO, PERFIS_REGISTRO_PONTO, PERFIS_RELATORIO_PONTO } from '@/lib/permissoes';
 
 const regrasDeAcesso: { rota: string; rolesPermitidas: readonly string[] }[] = [
   { rota: '/administracao', rolesPermitidas: ['ADMIN'] },
   { rota: '/orcamentos', rolesPermitidas: PERFIS_COMERCIAIS },
+  { rota: '/quadro', rolesPermitidas: PERFIS_QUADRO },
   { rota: '/atendimento/conexao', rolesPermitidas: ['ADMIN'] },
   { rota: '/atendimento', rolesPermitidas: PERFIS_ATENDIMENTO },
   { rota: '/chat-interno', rolesPermitidas: PERFIS_CHAT_INTERNO },
@@ -63,6 +64,7 @@ export const config = {
   matcher: [
     '/administracao/:path*',
     '/orcamentos/:path*',
+    '/quadro/:path*',
     '/materiais/:path*',
     '/produtos/:path*',
     '/atendimento/:path*',

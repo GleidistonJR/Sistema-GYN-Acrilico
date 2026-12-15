@@ -114,6 +114,7 @@ function MenuNavegacao({ usuario, pathname, historicoAvisos }: {
 
             {atendimento && <Link href="/atendimento" className={linkClasse('/atendimento')}>Atendimento</Link>}
             {comercial && <Link href="/orcamentos" className={linkClasse('/orcamentos')}>Orçamentos</Link>}
+            {comercial && <Link href="/quadro" className={linkClasse('/quadro')}>Quadro</Link>}
             {comercial && !equipe && <>
               <Link href="/materiais" className={linkClasse('/materiais')}>Materiais</Link>
               <Link href="/produtos" className={linkClasse('/produtos')}>Produtos</Link>
@@ -231,6 +232,8 @@ function MenuNavegacao({ usuario, pathname, historicoAvisos }: {
               Orçamentos
             </Link>
           )}
+
+          {comercial && <Link href="/quadro" onClick={fecharMenu} className="px-2 py-2.5 text-secondary">Quadro</Link>}
 
           {comercial && !equipe && <>
             <Link href="/materiais" onClick={fecharMenu} className="px-2 py-2.5 text-secondary">Materiais</Link>

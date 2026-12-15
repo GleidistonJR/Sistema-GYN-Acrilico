@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, Columns3, ExternalLink, Pencil, Plus, Tag, UserPlus, X } from 'lucide-react';
 import { exibirTelefone } from '@/lib/atendimento/regras';
 import EditorCartaoTrello from './EditorCartaoTrello';
+import CartaoQuadroModal from './CartaoQuadroModal';
 
 type Contato = { id: string; nome: string; telefone?: string | null };
 type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string; vinculos: { cliente: Contato }[] };
@@ -20,7 +21,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [pagina, setPagina] = useState(0);
-  const [resultado, setResultado] = useState<{ pagina: number; pedidos: Pedido[]; mais?: boolean; erro?: string }>();
+  const [resultado, setResultado] = useState<{ pagina: number; pedidos: Pedido[]; mais?: boolean; erro?: string; editorQuadro?: boolean }>();
   const [situacoes, setSituacoes] = useState<{ chave: string; itens?: Record<string, Situacao> }>();
   const [atualizacao, setAtualizacao] = useState(0);
   const [editando, setEditando] = useState<string | null>(null);
@@ -203,8 +204,10 @@ export default function HistoricoPedidos({ cliente, fechar }: {
       </div>}
     </div>
   </dialog>
-  {cartaoEditando && <EditorCartaoTrello rota={`/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos/${encodeURIComponent(cartaoEditando)}`}
-    fechar={() => setCartaoEditando(null)} atualizar={() => setAtualizacao(n => n + 1)} />}
+  {cartaoEditando && (atual?.editorQuadro
+    ? <CartaoQuadroModal codigo={cartaoEditando} fechar={() => { setCartaoEditando(null); setAtualizacao(n => n + 1); }} />
+    : <EditorCartaoTrello rota={`/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos/${encodeURIComponent(cartaoEditando)}`}
+      fechar={() => setCartaoEditando(null)} atualizar={() => setAtualizacao(n => n + 1)} />)}
   </>;
 }
 

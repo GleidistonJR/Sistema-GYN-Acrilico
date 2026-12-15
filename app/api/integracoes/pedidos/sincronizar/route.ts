@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { sincronizarPedidos } from '@/lib/integracoes/sincronizarPedidos';
+import { atualizarQuadroDoMes, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 
 const headers = { 'Cache-Control': 'no-store' };
 let ocupado = false;
@@ -14,6 +15,15 @@ export async function POST(request: Request) {
   if (ocupado) return Response.json({ erro: 'Sincronização em andamento.' }, { status: 409, headers });
   ocupado = true;
   try {
+    if (new URL(request.url).searchParams.has('quadro')) {
+      if (!quadroTrelloAtivo()) return Response.json({ erro: 'Quadro desativado.' }, { status: 503, headers });
+      try {
+        return Response.json({ cartoes: await atualizarQuadroDoMes() }, { headers });
+      } catch (erro) {
+        console.error('Quadro interno: falha na atualização do mês.', erro instanceof Error ? erro.message : '');
+        return Response.json({ erro: 'O Trello não confirmou a atualização do quadro.' }, { status: 502, headers });
+      }
+    }
     const resultado = await sincronizarPedidos(new URL(request.url).searchParams.has('historico'));
     const status = 'erro' in resultado.trello || 'erro' in resultado.bling ? 502 : 200;
     return Response.json(resultado, { status, headers });

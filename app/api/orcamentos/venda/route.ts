@@ -6,9 +6,20 @@ import { prisma } from '@/lib/prisma';
 import { configuracaoTrello } from '@/lib/integracoes/trello';
 import { validarVenda } from '@/lib/integracoes/dadosVenda';
 import { enviarVenda, retomarVenda } from '@/lib/integracoes/enviarVenda';
+import { after } from 'next/server';
+import { quadroTrelloAtivo, registrarVendaNoQuadroTrello } from '@/lib/integracoes/quadroTrello';
 
 export const maxDuration = 90;
 const json = (dados: object, status = 200) => Response.json(dados, { status, headers: { 'Cache-Control': 'no-store' } });
+
+function atualizarQuadro(trelloUrl: string | null | undefined) {
+  const codigo = trelloUrl?.match(/^https:\/\/trello\.com\/c\/([a-z\d]{8})(?:\/|$)/i)?.[1];
+  if (codigo && quadroTrelloAtivo()) after(async () => {
+    await registrarVendaNoQuadroTrello(codigo).catch(() => {
+      console.warn('Venda concluída. O cartão será recuperado na próxima atualização do quadro.');
+    });
+  });
+}
 
 export async function GET(request: Request) {
   const usuario = await obterUsuarioSessao();
@@ -81,6 +92,7 @@ export async function POST(request: Request) {
       if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(dados.retomar)) return json({ erro: 'Referência de venda inválida.' }, 400);
       try {
         const { status, ...resultado } = await retomarVenda(dados.retomar, usuario.id, usuario.colaborador?.nome);
+        if ('trelloUrl' in resultado) atualizarQuadro(resultado.trelloUrl);
         return json(resultado, status);
       } catch {
         return json({ erro: 'O envio ainda não pôde ser confirmado. Tente novamente.' }, 503);
@@ -92,6 +104,7 @@ export async function POST(request: Request) {
   }
   try {
     const { status, ...dados } = await enviarVenda(venda, usuario.id, usuario.colaborador?.nome);
+    if ('trelloUrl' in dados) atualizarQuadro(dados.trelloUrl);
     return json(dados, status);
   } catch {
     return json({ erro: 'O envio ainda não pôde ser confirmado. Consulte a mesma tentativa novamente.' }, 503);

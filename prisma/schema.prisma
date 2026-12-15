@@ -3,6 +3,95 @@ generator client {
   previewFeatures = ["driverAdapters"]
 }
 
+model QuadroColuna {
+  id       String       @id @default(uuid()) @db.Uuid
+  nome     String       @db.VarChar(80)
+  criadaEm DateTime     @default(now())
+  posicao  Int          @default(0)
+  origemTrello String? @unique @db.VarChar(24)
+  cartoes  QuadroCartao[]
+  espelhos QuadroEspelho[]
+}
+
+model QuadroCartao {
+  id          String             @id @default(uuid()) @db.Uuid
+  titulo      String             @db.VarChar(160)
+  descricao   String             @default("")
+  colunaId    String             @db.Uuid
+  criadoEm    DateTime           @default(now())
+  arquivadoEm DateTime?
+  origemTrello String?           @unique @db.VarChar(24)
+  coluna      QuadroColuna       @relation(fields: [colunaId], references: [id], onDelete: Restrict)
+  comentarios QuadroComentario[]
+  checklist   QuadroChecklist[]
+  espelhos    QuadroEspelho[]
+  anexos      QuadroAnexo[]
+  etiquetas   QuadroEtiqueta[]
+
+  @@index([colunaId, arquivadoEm, criadoEm])
+  @@index([arquivadoEm, criadoEm])
+}
+
+model QuadroEtiqueta {
+  id      String        @id @default(uuid()) @db.Uuid
+  nome    String        @db.VarChar(80)
+  chave   String        @unique @db.VarChar(80)
+  cor     String        @db.VarChar(16)
+  origemTrello String? @unique @db.VarChar(24)
+  cartoes QuadroCartao[]
+}
+
+model QuadroEspelho {
+  cartaoId String      @db.Uuid
+  colunaId String      @db.Uuid
+  criadoEm DateTime    @default(now())
+  origemTrello String? @unique @db.VarChar(24)
+  cartao   QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
+  coluna   QuadroColuna @relation(fields: [colunaId], references: [id], onDelete: Restrict)
+
+  @@id([cartaoId, colunaId])
+  @@index([colunaId, criadoEm])
+}
+
+model QuadroComentario {
+  id       String      @id @default(uuid()) @db.Uuid
+  cartaoId String      @db.Uuid
+  autorId  String
+  autor    String      @db.VarChar(160)
+  texto    String
+  criadoEm DateTime    @default(now())
+  origemTrello String? @unique @db.VarChar(24)
+  cartao   QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
+
+  @@index([cartaoId, criadoEm])
+}
+
+model QuadroChecklist {
+  id        String      @id @default(uuid()) @db.Uuid
+  cartaoId  String      @db.Uuid
+  titulo    String      @db.VarChar(200)
+  concluido Boolean     @default(false)
+  criadoEm  DateTime    @default(now())
+  origemTrello String? @unique @db.VarChar(24)
+  grupoTrello String? @db.VarChar(24)
+  cartao    QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
+
+  @@index([cartaoId, criadoEm])
+}
+
+model QuadroAnexo {
+  id       String      @id @default(uuid()) @db.Uuid
+  cartaoId String      @db.Uuid
+  nome     String      @db.VarChar(240)
+  mime     String      @db.VarChar(100)
+  bytes    Int
+  criadoEm DateTime    @default(now())
+  origemTrello String? @unique @db.VarChar(24)
+  cartao   QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
+
+  @@index([cartaoId, criadoEm])
+}
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")

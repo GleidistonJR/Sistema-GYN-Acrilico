@@ -221,3 +221,7 @@ body {
     justify-content: center;
   }
 }
+
+.sistema-layout:has([data-quadro-incorporado]) > header {
+  display: none;
+}

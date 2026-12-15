@@ -1,0 +1,177 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ArrowLeft, Archive, CheckSquare, Download, MessageSquare, Paperclip } from 'lucide-react';
+import { exigirUsuario } from '@/lib/autorizacao';
+import { PERFIS_QUADRO } from '@/lib/permissoes';
+import { prisma } from '@/lib/prisma';
+import { idQuadro, mimePreviaQuadro } from '@/lib/quadro';
+import { FormularioQuadro, SalvarQuadro } from '../../FormularioQuadro';
+import EnviarAnexo from '../../EnviarAnexo';
+import EtiquetasCartao from '../../EtiquetasCartao';
+import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
+
+const campo = 'w-full rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
+const secao = 'min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5';
+const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
+
+export default async function CartaoQuadro({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ comentarios?: string; modal?: string }>;
+}) {
+  await exigirUsuario(PERFIS_QUADRO);
+  const { id } = await params;
+  if (!idQuadro(id)) notFound();
+  const consulta = await searchParams;
+  const busca = consulta.comentarios;
+  const incorporado = consulta.modal === '1';
+  const origem = quadroTrelloAtivo() ? (await prisma.quadroCartao.findUnique({ where: { id }, select: { origemTrello: true } }))?.origemTrello : null;
+  const falhaTrello = origem ? await atualizarDetalhesQuadroTrello(origem).then(() => false, () => true) : false;
+  const pagina = typeof busca === 'string' && /^\d{1,4}$/.test(busca) ? Math.max(1, Number(busca)) : 1;
+  const [cartao, colunas, etiquetas] = await Promise.all([
+    prisma.quadroCartao.findUnique({ where: { id }, include: {
+      coluna: true, espelhos: { include: { coluna: true }, orderBy: { criadoEm: 'asc' } },
+      checklist: { orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }] },
+      comentarios: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], skip: (pagina - 1) * 30, take: 31 },
+      anexos: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }] },
+      etiquetas: { orderBy: { nome: 'asc' } },
+    } }),
+    prisma.quadroColuna.findMany({ orderBy: [{ posicao: 'asc' }, { criadaEm: 'asc' }, { id: 'asc' }] }),
+    prisma.quadroEtiqueta.findMany({ orderBy: { nome: 'asc' } }),
+  ]);
+  if (!cartao) notFound();
+  const arquivado = Boolean(cartao.arquivadoEm);
+  const somenteLeitura = arquivado || falhaTrello;
+  const concluidos = cartao.checklist.filter(item => item.concluido).length;
+  const destinos = colunas.filter(coluna => coluna.id !== cartao.colunaId);
+  const espelhavel = destinos.filter(coluna => !cartao.espelhos.some(espelho => espelho.colunaId === coluna.id));
+
+  return <article data-quadro-incorporado={incorporado || undefined} className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8">
+    {!incorporado && <Link className="inline-flex items-center gap-2 text-sm font-semibold text-info-ink hover:underline" href={arquivado ? '/quadro?arquivo=1' : '/quadro'}>
+      <ArrowLeft size={16} aria-hidden="true" /> Voltar ao quadro
+    </Link>}
+    {falhaTrello && <p role="status" className="text-sm text-danger-ink">Trello indisponível. Atualize para voltar a editar.</p>}
+    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
+      <div className="min-w-0">
+        <p className="mb-1 text-sm font-medium text-muted">{arquivado ? 'Arquivado · ' : ''}{cartao.coluna.nome}</p>
+        <h1 className="break-words text-2xl font-bold sm:text-3xl">{cartao.titulo}</h1>
+      </div>
+      {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
+        <SalvarQuadro><Archive size={15} aria-hidden="true" />{arquivado ? 'Reabrir cartão' : 'Arquivar cartão'}</SalvarQuadro>
+      </FormularioQuadro>}
+    </header>
+
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="space-y-5">
+        <section className={secao}>
+          <h2 className="font-bold">Descrição</h2>
+          {somenteLeitura ? <p className="whitespace-pre-wrap break-words text-sm">{cartao.descricao || 'Sem descrição.'}</p>
+            : <FormularioQuadro operacao="editar" cartao={id} className="grid gap-2">
+              <input type="hidden" name="tituloAnterior" value={cartao.titulo} />
+              <input type="hidden" name="descricaoAnterior" value={cartao.descricao} />
+              <label className="grid gap-1 text-sm">Título<input name="título" defaultValue={cartao.titulo} maxLength={160} required className={campo} /></label>
+              <textarea name="descrição" aria-label="Descrição" defaultValue={cartao.descricao} rows={7} maxLength={16000} className={`${campo} resize-y`} />
+              <div><SalvarQuadro destaque>Salvar cartão</SalvarQuadro></div>
+            </FormularioQuadro>}
+        </section>
+
+        <section className={secao}>
+          <header className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><CheckSquare size={17} aria-hidden="true" /> Checklist</h2>
+            {!!cartao.checklist.length && <span className="text-sm text-muted">{concluidos} de {cartao.checklist.length}</span>}
+          </header>
+          {!!cartao.checklist.length && <progress aria-label="Progresso do checklist" className="h-2 w-full accent-teal-500" value={concluidos} max={cartao.checklist.length} />}
+          <ul className="divide-y divide-line">
+            {cartao.checklist.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className={`min-w-0 flex-1 break-words text-sm ${item.concluido ? 'text-muted line-through' : ''}`}>{item.titulo}</span>
+              {somenteLeitura ? <span className="text-xs text-muted">{item.concluido ? 'Concluído' : 'Pendente'}</span> : <>
+                <FormularioQuadro operacao="marcar" cartao={id}>
+                  <input type="hidden" name="item" value={item.id} />
+                  <input type="hidden" name="concluido" value={item.concluido ? '0' : '1'} />
+                  <SalvarQuadro>{item.concluido ? 'Reabrir item' : 'Concluir item'}</SalvarQuadro>
+                </FormularioQuadro>
+                <FormularioQuadro operacao="removerItem" cartao={id}>
+                  <input type="hidden" name="item" value={item.id} />
+                  <SalvarQuadro>Remover item</SalvarQuadro>
+                </FormularioQuadro>
+              </>}
+            </li>)}
+          </ul>
+          {!somenteLeitura && <FormularioQuadro operacao="checklist" cartao={id} className="flex flex-wrap gap-2">
+            <input name="item" aria-label="Novo item do checklist" placeholder="Novo item" required maxLength={200} className={`${campo} min-w-40 flex-1`} />
+            <SalvarQuadro>Adicionar item</SalvarQuadro>
+          </FormularioQuadro>}
+          {arquivado && !cartao.checklist.length && <p className="text-sm text-muted">Sem itens.</p>}
+        </section>
+
+        <section className={secao}>
+          <h2 className="flex items-center gap-2 font-bold"><Paperclip size={17} aria-hidden="true" /> Anexos</h2>
+          {!somenteLeitura && <EnviarAnexo cartao={id} />}
+          {!cartao.anexos.length && <p className="text-sm text-muted">Sem anexos.</p>}
+          <ul className="divide-y divide-line">
+            {cartao.anexos.map(anexo => <li key={anexo.id} className="flex flex-wrap items-center gap-3 py-2">
+              <span className="min-w-0 flex-1 break-all text-sm">{anexo.nome}</span>
+              {mimePreviaQuadro(anexo.mime) && <a href={`/api/quadro/anexos?id=${anexo.id}&visualizar=1`}
+                target="_blank" rel="noreferrer" className="text-sm font-semibold text-info-ink hover:underline">Visualizar</a>}
+              <a href={`/api/quadro/anexos?id=${anexo.id}`} download className="inline-flex items-center gap-1 text-sm font-semibold text-info-ink hover:underline">
+                <Download size={14} aria-hidden="true" /> Baixar
+              </a>
+            </li>)}
+          </ul>
+        </section>
+      </div>
+
+      <aside className="space-y-5">
+        <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} />
+        <section className={secao}>
+          <h2 className="font-bold">Colunas e espelhos</h2>
+          <p className="text-sm text-muted">Original em <strong className="text-foreground">{cartao.coluna.nome}</strong></p>
+          {!somenteLeitura && destinos.length > 0 && <FormularioQuadro operacao="mover" cartao={id} className="flex flex-wrap gap-2">
+            <select name="coluna" required defaultValue="" aria-label="Mover o original para" className={`${campo} flex-1`}>
+              <option value="" disabled>Destino do original</option>
+              {destinos.map(coluna => <option key={coluna.id} value={coluna.id}>{coluna.nome}</option>)}
+            </select>
+            <SalvarQuadro>Mover</SalvarQuadro>
+          </FormularioQuadro>}
+          {cartao.espelhos.length > 0 && <ul className="space-y-1 border-t border-line pt-2">
+            {cartao.espelhos.map(espelho => <li key={espelho.colunaId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span>{espelho.coluna.nome}</span>
+              {!somenteLeitura && <FormularioQuadro operacao="removerEspelho" cartao={id}>
+                <input type="hidden" name="coluna" value={espelho.colunaId} />
+                <SalvarQuadro>Remover espelho</SalvarQuadro>
+              </FormularioQuadro>}
+            </li>)}
+          </ul>}
+          {origem && !somenteLeitura && <a href={`https://trello.com/c/${origem}`} target="_blank" rel="noreferrer" className="inline-block text-sm font-semibold text-info-ink hover:underline">Criar espelho no Trello</a>}
+          {!origem && !somenteLeitura && espelhavel.length > 0 && <FormularioQuadro operacao="espelhar" cartao={id} className="flex flex-wrap gap-2 border-t border-line pt-3">
+            <select name="coluna" required defaultValue="" aria-label="Coluna do novo espelho" className={`${campo} flex-1`}>
+              <option value="" disabled>Coluna do novo espelho</option>
+              {espelhavel.map(coluna => <option key={coluna.id} value={coluna.id}>{coluna.nome}</option>)}
+            </select>
+            <SalvarQuadro>Criar espelho</SalvarQuadro>
+          </FormularioQuadro>}
+        </section>
+
+        <section className={secao}>
+          <h2 className="flex items-center gap-2 font-bold"><MessageSquare size={17} aria-hidden="true" /> Comentários</h2>
+          {!somenteLeitura && <FormularioQuadro operacao="comentar" cartao={id} className="space-y-2">
+            <textarea name="comentário" aria-label="Novo comentário" placeholder="Escrever comentário" rows={3} required maxLength={4000} className={campo} />
+            <SalvarQuadro destaque>Comentar</SalvarQuadro>
+          </FormularioQuadro>}
+          {!cartao.comentarios.length && <p className="text-sm text-muted">Sem comentários.</p>}
+          <ul className="divide-y divide-line">
+            {cartao.comentarios.slice(0, 30).map(comentario => <li key={comentario.id} className="space-y-1 py-3 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-1.5">
+                <strong>{comentario.autor}</strong>
+                <time dateTime={comentario.criadoEm.toISOString()} className="text-xs text-muted">{data.format(comentario.criadoEm)}</time>
+              </div>
+              <p className="whitespace-pre-wrap break-words">{comentario.texto}</p>
+            </li>)}
+          </ul>
+          {(pagina > 1 || cartao.comentarios.length > 30) && <nav aria-label="Páginas dos comentários" className="flex flex-wrap gap-3 text-sm text-info-ink">
+            {pagina > 1 && <Link href={`?comentarios=${pagina - 1}${incorporado ? '&modal=1' : ''}`}>Mais recentes</Link>}
+            {cartao.comentarios.length > 30 && <Link href={`?comentarios=${pagina + 1}${incorporado ? '&modal=1' : ''}`}>Mais antigos</Link>}
+          </nav>}
+        </section>
+      </aside>
+    </div>
+  </article>;
+}

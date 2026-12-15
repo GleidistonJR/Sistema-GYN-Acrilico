@@ -3,6 +3,7 @@ import { acessoConversa, mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 import { numeroPedido, pedidosDoCliente, telefonePedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { buscarPedidosNoTrello, importarPedidoParaVinculo, situacaoPedidosTrello } from '@/lib/integracoes/trello';
 import { ErroPlataforma } from '@/lib/integracoes/bling';
+import { quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -65,7 +66,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       return Response.json({ erro: 'Colunas do Trello indisponíveis no momento.' }, { status: 502, headers: privado });
     }
   }
-  return Response.json({ pedidos: registros.slice(0, 30), mais: registros.length > 30 }, { headers: privado });
+  return Response.json({ pedidos: registros.slice(0, 30), mais: registros.length > 30, editorQuadro: quadroTrelloAtivo() }, { headers: privado });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

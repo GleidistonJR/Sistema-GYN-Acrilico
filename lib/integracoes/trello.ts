@@ -11,7 +11,7 @@ export function configuracaoTrello() {
 type Cartao = { id?: string; name: string; desc: string; shortUrl: string };
 type TrelloConfig = NonNullable<ReturnType<typeof configuracaoTrello>>;
 
-async function trello<T>(config: TrelloConfig, caminho: string, corpo?: object, metodo = corpo ? 'POST' : 'GET'): Promise<T> {
+export async function trello<T>(config: TrelloConfig, caminho: string, corpo?: object, metodo = corpo ? 'POST' : 'GET'): Promise<T> {
   const resposta = await fetch('https://api.trello.com/1' + caminho, {
     method: metodo,
     headers: {
@@ -23,10 +23,14 @@ async function trello<T>(config: TrelloConfig, caminho: string, corpo?: object, 
     signal: AbortSignal.timeout(corpo instanceof FormData ? 35_000 : 8000),
   });
   if (!resposta.ok) throw new ErroPlataforma(resposta.status, 'Trello', corpo ? 'a criação do cartão' : 'a consulta');
+  if (metodo === 'DELETE' || resposta.status === 204) {
+    await resposta.body?.cancel();
+    return undefined as T;
+  }
   return resposta.json();
 }
 
-async function quadroTrello(config: TrelloConfig) {
+export async function quadroTrello(config: TrelloConfig) {
   const { idBoard, closed } = await trello<{ idBoard: string; closed: boolean }>(config, '/lists/' + config.lista + '?fields=idBoard,closed');
   if (closed || !/^[a-f0-9]{24}$/i.test(idBoard)) throw new Error('Confira se a lista de pedidos do Trello está aberta.');
   return idBoard;
