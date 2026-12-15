@@ -6,7 +6,7 @@ import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { ColunaRecolhivel, InserirColuna } from './ControlesColuna';
-import { corEtiquetaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { corEtiquetaQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { atualizarQuadroDoMes, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import AtualizarQuadro from './AtualizarQuadro';
 import BuscaQuadro from './BuscaQuadro';
@@ -14,8 +14,9 @@ import InteracoesQuadro, { AreaQuadro, CartaoNoQuadro, CriarCartaoNoQuadro } fro
 
 export const metadata: Metadata = { title: 'Quadro interno' };
 const campo = 'rounded-lg border border-line bg-surface px-3 py-2 text-sm text-foreground';
+const compararTitulos = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 const resumo = {
-  id: true, titulo: true, criadoEm: true, criadoPor: true, entregaEm: true,
+  id: true, titulo: true, criadoEm: true, criadoPor: true, responsaveisTrello: true, entregaEm: true,
   coluna: { select: { nome: true } },
   etiquetas: { select: { id: true, nome: true, cor: true }, orderBy: { nome: 'asc' } },
   _count: { select: { comentarios: true, anexos: true, checklist: true } },
@@ -30,18 +31,19 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
     ...(arquivo ? { OR: [{ arquivadoEm: { not: null } }, { coluna: { arquivada: true } }] } : { arquivadoEm: null }),
   };
   const [preferencias, colunas] = await Promise.all([
-    prisma.user.findUnique({ where: { id: usuario.id }, select: { quadroColunasRecolhidas: true } }),
+    prisma.user.findUnique({ where: { id: usuario.id }, select: { quadroColunasRecolhidas: true, quadroOrdenacaoColunas: true } }),
     prisma.quadroColuna.findMany({
     where: arquivo ? undefined : { arquivada: false },
     orderBy: [{ posicao: 'asc' }, { criadaEm: 'asc' }, { id: 'asc' }],
     include: {
       cartoes: { where: filtro, orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], select: resumo },
       espelhos: { where: { cartao: filtro }, orderBy: [{ criadoEm: 'desc' }, { cartaoId: 'desc' }],
-        select: { criadoEm: true, cartao: { select: resumo } } },
+        select: { cartao: { select: resumo } } },
     },
     }),
   ]);
   const recolhidas = new Set(preferencias?.quadroColunasRecolhidas);
+  const ordens = preferencias?.quadroOrdenacaoColunas;
 
   return <section data-quadro className="flex h-full min-h-0 w-full min-w-0 flex-col px-2 pt-3 sm:px-4">
     <InteracoesQuadro>
@@ -64,28 +66,42 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
 
     <AreaQuadro>
       {colunas.map(coluna => {
+        const preferida = ordens && typeof ordens === 'object' && !Array.isArray(ordens) ? ordens[coluna.id] : undefined;
+        const ordem = ordemColunaQuadro(preferida) ? preferida : 'recentes';
         const itens = [
-          ...coluna.cartoes.map(cartao => ({ cartao, criadoEm: cartao.criadoEm, espelho: false })),
-          ...coluna.espelhos.map(item => ({ ...item, espelho: true })),
-        ].sort((a, b) => +b.criadoEm - +a.criadoEm);
+          ...coluna.cartoes.map(cartao => ({ cartao, espelho: false })),
+          ...coluna.espelhos.map(({ cartao }) => ({ cartao, espelho: true })),
+        ].sort(({ cartao: a }, { cartao: b }) => {
+          const recentes = +b.criadoEm - +a.criadoEm;
+          if (ordem === 'antigos') return -recentes || a.id.localeCompare(b.id);
+          if (ordem === 'nome') return compararTitulos.compare(a.titulo, b.titulo) || recentes || a.id.localeCompare(b.id);
+          if (ordem === 'entrega') {
+            const primeira = a.entregaEm?.getTime() ?? Infinity;
+            const segunda = b.entregaEm?.getTime() ?? Infinity;
+            if (primeira !== segunda) return primeira - segunda;
+          }
+          return recentes || a.id.localeCompare(b.id);
+        });
         if (arquivo && !itens.length) return null;
         return <Fragment key={coluna.id}>
           {!arquivo && <InserirColuna antes={coluna.id} />}
-          <ColunaRecolhivel id={coluna.id} nome={coluna.nome} quantidade={itens.length} arquivo={arquivo} recolhidaInicial={recolhidas.has(coluna.id)}>
+          <ColunaRecolhivel id={coluna.id} nome={coluna.nome} ordem={ordem} quantidade={itens.length} arquivo={arquivo} recolhidaInicial={recolhidas.has(coluna.id)}>
           <ul aria-label={`Cartões em ${coluna.nome}`} tabIndex={itens.length ? 0 : undefined}
             className="min-h-0 space-y-2 overflow-y-auto overscroll-y-contain">
             {itens.map(({ cartao, espelho }) => <li key={cartao.id}>
               <CartaoNoQuadro id={cartao.id} coluna={coluna.id} espelho={espelho} arquivado={arquivo}>
                 <p className="break-words text-sm font-semibold">{cartao.titulo}</p>
-                {(cartao.criadoPor || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                {(cartao.criadoPor || cartao.responsaveisTrello.length > 0 || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                   {cartao.entregaEm && <span className="inline-flex items-center gap-1 rounded bg-info-soft px-1.5 py-0.5 text-info-ink">
                     <CalendarDays size={13} aria-hidden="true" />
                     <span className="sr-only">Entrega em </span>
                     <time dateTime={cartao.entregaEm.toISOString()}>{rotuloEntregaQuadro.format(cartao.entregaEm)}</time>
                   </span>}
-                  {cartao.criadoPor && <span className="inline-flex min-w-0 items-center gap-1">
+                  {(cartao.criadoPor || cartao.responsaveisTrello.length > 0) && <span className="inline-flex min-w-0 items-center gap-1"
+                    title={cartao.criadoPor ? 'Criado por' : 'Responsáveis no Trello'}>
                     <UserRound size={13} className="shrink-0" aria-hidden="true" />
-                    <span className="break-all"><span className="sr-only">Criado por </span>{cartao.criadoPor}</span>
+                    <span className="break-words"><span className="sr-only">{cartao.criadoPor ? 'Criado por ' : 'Responsáveis no Trello '}</span>
+                      {cartao.criadoPor ?? cartao.responsaveisTrello.join(', ')}</span>
                   </span>}
                 </div>}
                 {!!cartao.etiquetas.length && <ul aria-label="Etiquetas" className="mt-2 flex flex-wrap gap-1">

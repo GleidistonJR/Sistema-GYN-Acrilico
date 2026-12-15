@@ -1,12 +1,13 @@
 'use client';
 
 import { useRef, useState, useTransition, type ReactNode } from 'react';
-import { GripVertical, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
-import { atualizarQuadro, lembrarColunaRecolhida } from './actions';
+import { Check, Ellipsis, GripVertical, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { atualizarQuadro, lembrarColunaRecolhida, ordenarColunaQuadro } from './actions';
 import { FormularioQuadro, SalvarQuadro } from './FormularioQuadro';
+import { ordensColunaQuadro, type OrdemColunaQuadro } from '@/lib/quadro';
 
-export function ColunaRecolhivel({ id, nome, quantidade, arquivo, recolhidaInicial, children }: {
-  id: string; nome: string; quantidade: number; arquivo: boolean; recolhidaInicial: boolean; children: ReactNode;
+export function ColunaRecolhivel({ id, nome, ordem, quantidade, arquivo, recolhidaInicial, children }: {
+  id: string; nome: string; ordem: OrdemColunaQuadro; quantidade: number; arquivo: boolean; recolhidaInicial: boolean; children: ReactNode;
 }) {
   const [recolhida, setRecolhida] = useState(recolhidaInicial);
   const [ocupado, transicao] = useTransition();
@@ -15,7 +16,7 @@ export function ColunaRecolhivel({ id, nome, quantidade, arquivo, recolhidaInici
   const Icone = recolhida ? PanelLeftOpen : PanelLeftClose;
   return <section data-coluna-quadro={id} className={`flex max-h-full shrink-0 flex-col rounded-2xl border border-line bg-surface-muted data-[soltar=cartao]:border-info-ink data-[soltar=antes]:shadow-[-4px_0_var(--color-info-ink)] data-[soltar=depois]:shadow-[4px_0_var(--color-info-ink)] ${arquivo ? 'mr-3' : ''} ${recolhida ? 'w-12' : 'w-[min(19rem,83vw)]'}`}>
     <header className={`flex shrink-0 gap-2 ${recolhida ? 'flex-col items-center px-1 py-2' : 'items-center justify-between px-3 py-2'}`}>
-      {!arquivo && <button type="button" draggable data-arrastar-coluna={id}
+      {!arquivo && !recolhida && <button type="button" draggable data-arrastar-coluna={id}
         aria-label={`Reordenar coluna ${nome}`} title="Arraste ou use as setas para reordenar"
         className="grid size-7 shrink-0 cursor-grab place-items-center rounded text-muted hover:bg-surface hover:text-foreground active:cursor-grabbing">
         <GripVertical size={16} aria-hidden="true" />
@@ -39,12 +40,65 @@ export function ColunaRecolhivel({ id, nome, quantidade, arquivo, recolhidaInici
       {recolhida ? <h2 title={nome} className="max-h-52 overflow-hidden text-sm font-semibold [writing-mode:vertical-rl]">{nome}</h2>
         : arquivo ? <h2 className="min-w-0 flex-1 break-words font-bold">{nome}</h2> : <NomeColuna id={id} nome={nome} />}
       <span className="text-xs text-muted">{quantidade}</span>
+      {!recolhida && <OrdenarColuna id={id} nome={nome} ordem={ordem} />}
     </header>
     {erro && <p role="alert" className="px-1 pb-1 break-words text-xs text-danger-ink">{erro}</p>}
     <div id={`conteudo-${id}`} className={recolhida ? 'hidden' : 'flex min-h-0 flex-col px-3 pb-3'}>
       {children}
     </div>
   </section>;
+}
+
+function OrdenarColuna({ id, nome, ordem }: { id: string; nome: string; ordem: OrdemColunaQuadro }) {
+  const menu = useRef<HTMLDivElement>(null);
+  const gatilho = useRef<HTMLButtonElement>(null);
+  const [pendente, iniciar] = useTransition();
+  const [erro, setErro] = useState('');
+  const menuId = `ordem-${id}`;
+  return <div className="order-last shrink-0">
+    <button ref={gatilho} type="button" popoverTarget={menuId} aria-label={`Ordenar cartões em ${nome}`} title="Ordenar cartões"
+      className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface hover:text-foreground"
+      onClick={evento => {
+        if (!menu.current) return;
+        const alvo = evento.currentTarget.getBoundingClientRect();
+        const largura = Math.min(316, window.innerWidth - 16);
+        const abaixo = window.innerHeight - alvo.bottom - 12;
+        const acima = alvo.top - 12;
+        const abrirAcima = abaixo < 230 && acima > abaixo;
+        Object.assign(menu.current.style, {
+          width: `${largura}px`,
+          left: `${Math.max(8, Math.min(alvo.right - largura, window.innerWidth - largura - 8))}px`,
+          top: abrirAcima ? 'auto' : `${alvo.bottom + 4}px`,
+          bottom: abrirAcima ? `${window.innerHeight - alvo.top + 4}px` : 'auto',
+          maxHeight: `${abrirAcima ? acima : abaixo}px`,
+        });
+      }}>
+      <Ellipsis size={18} aria-hidden="true" />
+    </button>
+    <div ref={menu} id={menuId} popover="auto" aria-label="Ordenar cartões"
+      className="fixed inset-auto m-0 overflow-y-auto rounded-xl border border-line bg-surface p-2 text-foreground shadow-lg">
+      <p className="px-2 pb-1 text-xs font-semibold text-muted">Ordenar cartões</p>
+      {Object.entries(ordensColunaQuadro).map(([valor, rotulo]) => <button key={valor} type="button" aria-pressed={ordem === valor}
+        disabled={pendente} className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-muted aria-pressed:text-info-ink"
+        onClick={() => {
+          setErro('');
+          iniciar(async () => {
+            try {
+              const resultado = ordem === valor ? {} : await ordenarColunaQuadro(id, valor);
+              if (resultado.erro) {
+                setErro(resultado.erro);
+                return;
+              }
+              menu.current?.hidePopover();
+              gatilho.current?.focus();
+            } catch { setErro('Não foi possível guardar a ordem da coluna.'); }
+          });
+        }}>
+        {rotulo}{ordem === valor && <Check size={15} className="shrink-0" aria-hidden="true" />}
+      </button>)}
+      {erro && <p role="alert" className="px-2 text-xs text-danger-ink">{erro}</p>}
+    </div>
+  </div>;
 }
 
 export function InserirColuna({ antes, vazio }: { antes?: string; vazio?: boolean }) {

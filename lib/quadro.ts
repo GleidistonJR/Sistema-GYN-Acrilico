@@ -1,5 +1,18 @@
 export const LIMITE_ANEXO_QUADRO = 10 * 1024 * 1024;
 
+export const ordensColunaQuadro = {
+  recentes: 'Data de criação (mais recentes primeiro)',
+  antigos: 'Data de criação (mais antigos primeiro)',
+  nome: 'Nome do cartão (A–Z)',
+  entrega: 'Data de entrega (mais cedo primeiro)',
+} as const;
+
+export type OrdemColunaQuadro = keyof typeof ordensColunaQuadro;
+
+export function ordemColunaQuadro(valor: unknown): valor is OrdemColunaQuadro {
+  return typeof valor === 'string' && Object.hasOwn(ordensColunaQuadro, valor);
+}
+
 export const dataEntregaQuadro = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 export const rotuloEntregaQuadro = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeZone: 'America/Sao_Paulo' });
 

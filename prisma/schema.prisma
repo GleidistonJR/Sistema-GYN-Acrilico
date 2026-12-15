@@ -21,6 +21,8 @@ model QuadroCartao {
   colunaId    String             @db.Uuid
   criadoEm    DateTime           @default(now())
   criadoPor   String?            @db.VarChar(160)
+  autorRegistradoNoQuadro Boolean  @default(false)
+  responsaveisTrello String[]    @default([])
   entregaEm   DateTime?
   arquivadoEm DateTime?
   origemTrello String?           @unique @db.VarChar(24)
@@ -204,6 +206,7 @@ model Ponto {
 
 model User {
   quadroColunasRecolhidas String[] @default([])
+  quadroOrdenacaoColunas Json @default("{}")
   clientesFixados String[] @default([])
   id        String   @id @default(uuid())
   email     String   @unique

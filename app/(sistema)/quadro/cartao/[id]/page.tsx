@@ -55,7 +55,12 @@ export default async function CartaoQuadro({ params, searchParams }: {
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-sm font-medium text-muted">{arquivado ? 'Arquivado · ' : ''}{cartao.coluna.nome}</p>
         <TituloCartao somenteLeitura={somenteLeitura} />
-        <p className="mt-2 text-sm text-muted">{cartao.criadoPor ? `Criado por ${cartao.criadoPor}` : 'Autor não identificado'}</p>
+        <p className="mt-2 text-sm text-muted">
+          {cartao.criadoPor ? `Criado por ${cartao.criadoPor}` : 'Autor não identificado'}
+        </p>
+        {cartao.responsaveisTrello.length > 0 && <p className="mt-1 text-sm text-muted">
+          {cartao.responsaveisTrello.length === 1 ? 'Responsável no Trello' : 'Responsáveis no Trello'} · {cartao.responsaveisTrello.join(', ')}
+        </p>}
       </div>
       {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
         <ArquivarCartao arquivado={arquivado} />

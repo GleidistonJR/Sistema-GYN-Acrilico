@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
-import { coresEtiquetasQuadro, idQuadro } from '@/lib/quadro';
+import { coresEtiquetasQuadro, idQuadro, ordemColunaQuadro } from '@/lib/quadro';
 import { alterarCartaoNoQuadroTrello, criarCartaoNoQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
 
 function campo(form: FormData, chave: string, limite: number, opcional = false) {
@@ -38,6 +38,23 @@ export async function lembrarColunaRecolhida(id: string, recolhida: boolean) {
     return {};
   } catch {
     return { erro: 'Não foi possível guardar a preferência da coluna.' };
+  }
+}
+
+export async function ordenarColunaQuadro(id: string, ordem: string) {
+  const usuario = await exigirUsuario(PERFIS_QUADRO);
+  if (!idQuadro(id) || !ordemColunaQuadro(ordem)) return { erro: 'Opção de ordenação inválida.' };
+  try {
+    const atualizada = await prisma.$executeRaw`
+      UPDATE "User"
+      SET "quadroOrdenacaoColunas" = jsonb_set("quadroOrdenacaoColunas", ARRAY[${id}]::text[], to_jsonb(${ordem}::text))
+      WHERE id = ${usuario.id} AND EXISTS (SELECT 1 FROM "QuadroColuna" WHERE id = ${id}::uuid)
+    `;
+    if (!atualizada) return { erro: 'Coluna indisponível.' };
+    revalidatePath('/quadro');
+    return {};
+  } catch {
+    return { erro: 'Não foi possível guardar a ordem da coluna.' };
   }
 }
 
@@ -127,7 +144,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         if (!coluna.origemTrello) throw new Error('Coluna sem vínculo com o Trello.');
         cartaoId = await criarCartaoNoQuadroTrello(coluna.origemTrello, titulo, criadoPor);
       } else {
-        cartaoId = (await prisma.quadroCartao.create({ data: { titulo, colunaId, criadoPor }, select: { id: true } })).id;
+        cartaoId = (await prisma.quadroCartao.create({ data: { titulo, colunaId, criadoPor, autorRegistradoNoQuadro: true }, select: { id: true } })).id;
       }
       abrir = true;
     } else {
