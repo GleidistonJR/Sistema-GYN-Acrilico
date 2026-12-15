@@ -3,15 +3,17 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Archive, ArchiveRestore, LoaderCircle } from 'lucide-react';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import { salvarTextoCartao } from './actions';
 
 type Campo = 'titulo' | 'descricao';
 type Textos = Record<Campo, string>;
+const campos: Campo[] = ['titulo', 'descricao'];
 type Edicao = {
   textos: Textos;
   erros: Partial<Textos>;
+  conflitos: Partial<Textos>;
   salvando: Partial<Record<Campo, boolean>>;
   digitar: (campo: Campo, valor: string) => void;
   cancelar: (campo: Campo) => void;
@@ -28,9 +30,11 @@ export function EdicaoTextoCartao({ id, titulo, descricao, incorporado, somenteL
 }) {
   const [textos, setTextos] = useState({ titulo, descricao });
   const [erros, setErros] = useState<Partial<Textos>>({});
+  const [conflitos, setConflitos] = useState<Partial<Textos>>({});
   const [salvando, setSalvando] = useState<Partial<Record<Campo, boolean>>>({});
   const rascunhos = useRef({ titulo, descricao });
   const confirmados = useRef({ titulo, descricao });
+  const remotos = useRef({ titulo, descricao });
   const fila = useRef(Promise.resolve(true));
   const envioAnexo = useRef<Promise<boolean> | null>(null);
   const acompanharAnexo = useCallback((envio: Promise<boolean>) => {
@@ -46,6 +50,34 @@ export function EdicaoTextoCartao({ id, titulo, descricao, incorporado, somenteL
     setErros(atual => atual[campo] ? { ...atual, [campo]: undefined } : atual);
   }, []);
 
+  const aplicarTextosSalvos = useEffectEvent((novos: Textos) => {
+    for (const campo of campos) {
+      const novo = novos[campo];
+      if (novo === remotos.current[campo]) continue;
+      remotos.current[campo] = novo;
+      const anterior = confirmados.current[campo];
+      const rascunho = rascunhos.current[campo];
+      if (anterior === novo) {
+        setConflitos(atuais => ({ ...atuais, [campo]: undefined }));
+      } else if (rascunho === anterior || rascunho === novo) {
+        confirmados.current[campo] = novo;
+        digitar(campo, novo);
+        setConflitos(atuais => ({ ...atuais, [campo]: undefined }));
+      } else {
+        setConflitos(atuais => ({ ...atuais, [campo]: novo }));
+      }
+    }
+  });
+
+  useEffect(() => aplicarTextosSalvos({ titulo, descricao }), [titulo, descricao]);
+
+  function cancelar(campo: Campo) {
+    const salvo = remotos.current[campo];
+    confirmados.current[campo] = salvo;
+    digitar(campo, salvo);
+    setConflitos(atuais => ({ ...atuais, [campo]: undefined }));
+  }
+
   const salvar = useCallback((campo: Campo) => {
     const trabalho = fila.current.then(async () => {
       const anterior = confirmados.current[campo];
@@ -59,7 +91,12 @@ export function EdicaoTextoCartao({ id, titulo, descricao, incorporado, somenteL
           return false;
         }
         confirmados.current[campo] = resultado.texto;
+        if (remotos.current[campo] === anterior) remotos.current[campo] = resultado.texto;
         if (rascunhos.current[campo] === rascunho) digitar(campo, resultado.texto);
+        setConflitos(atuais => {
+          if (atuais[campo] !== resultado.texto) return atuais;
+          return { ...atuais, [campo]: undefined };
+        });
         return true;
       } catch {
         setErros(atual => ({ ...atual, [campo]: 'Não foi possível salvar. Tente novamente.' }));
@@ -89,15 +126,19 @@ export function EdicaoTextoCartao({ id, titulo, descricao, incorporado, somenteL
     return () => window.removeEventListener('message', responder);
   }, [incorporado, salvarTudo]);
 
-  return <Contexto.Provider value={{ textos, erros, salvando, digitar, salvar, salvarTudo, acompanharAnexo,
-    cancelar: campo => digitar(campo, confirmados.current[campo]) }}>
+  return <Contexto.Provider value={{ textos, erros, conflitos, salvando, digitar, salvar, salvarTudo, acompanharAnexo, cancelar }}>
     {children}
   </Contexto.Provider>;
 }
 
 function EstadoEdicao({ campo }: { campo: Campo }) {
-  const { erros, salvando, salvar } = useEdicao();
+  const { erros, conflitos, salvando, salvar, cancelar } = useEdicao();
   if (salvando[campo]) return <p role="status" className="text-xs text-muted">Salvando…</p>;
+  if (conflitos[campo] !== undefined) return <p role="status" className="text-xs text-warning-ink">
+    Este campo foi alterado em outra sessão. Seu rascunho foi mantido.{' '}
+    <button type="button" className="underline" onMouseDown={evento => evento.preventDefault()}
+      onClick={() => cancelar(campo)}>Carregar versão salva</button>
+  </p>;
   if (!erros[campo]) return null;
   return <p role="alert" className="text-xs text-danger-ink">
     {erros[campo]} <button type="button" className="underline" onClick={() => void salvar(campo)}>Tentar novamente</button>

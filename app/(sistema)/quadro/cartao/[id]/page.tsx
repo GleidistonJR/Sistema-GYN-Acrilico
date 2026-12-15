@@ -18,6 +18,8 @@ import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integrac
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
 import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
 import { quadroLocalAtivo } from '@/lib/modoQuadro';
+import { versaoCartaoQuadro } from '@/lib/versaoCartaoQuadro';
+import AtualizarCartaoAberto from '../../AtualizarCartaoAberto';
 import { ArquivarCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
 
 const campo = 'w-full min-w-0 rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
@@ -44,6 +46,9 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const origem = quadroTrelloAtivo() ? (await prisma.quadroCartao.findUnique({ where: { id }, select: { origemTrello: true } }))?.origemTrello : null;
   const falhaTrello = origem ? await atualizarDetalhesQuadroTrello(origem).then(() => false, () => true) : false;
   const pagina = typeof busca === 'string' && /^\d{1,4}$/.test(busca) ? Math.max(1, Number(busca)) : 1;
+  // Leia a versão antes dos dados para incluir na próxima consulta alterações concorrentes ao carregamento.
+  const versao = await versaoCartaoQuadro(id);
+  if (!versao) notFound();
   const [cartao, colunas, etiquetas] = await Promise.all([
     prisma.quadroCartao.findUnique({ where: { id }, include: {
       coluna: true, espelhos: { include: { coluna: true }, orderBy: { criadoEm: 'asc' } },
@@ -76,6 +81,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
 
   return <EdicaoTextoCartao id={id} titulo={cartao.titulo} descricao={cartao.descricao} incorporado={incorporado} somenteLeitura={somenteLeitura}>
   <article data-quadro-incorporado={incorporado || undefined} className="mx-auto w-full max-w-6xl space-y-5 wrap-anywhere px-4 py-6 sm:px-8">
+    <AtualizarCartaoAberto id={id} versao={versao} />
     {!incorporado && <VoltarAoQuadro href="/quadro" />}
     {falhaTrello && <p role="status" className="text-sm text-danger-ink">Trello indisponível. Atualize para voltar a editar.</p>}
     {quadroLocalAtivo() && cartao.origemTrello && !cartao.detalhesImportadosEm

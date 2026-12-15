@@ -11,6 +11,7 @@ import { chaveCartaoLocal } from '@/lib/chaveCartao';
 import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { prisma } from '@/lib/prisma';
 import { idQuadro } from '@/lib/quadro';
+import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
 
 export async function alterarContatosPedido(id: string, form: FormData) {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
@@ -41,8 +42,13 @@ export async function alterarContatosPedido(id: string, form: FormData) {
     const chave = cartao.atalhoTrello ?? chaveCartaoLocal(id);
     if (nome !== undefined) {
       const contatos = await contatosDoCartao(cartao, tx);
-      if (!contatos.some(contato => contato.id === clienteId)) return { erro: 'Contato indisponível neste pedido.' };
+      const contato = contatos.find(item => item.id === clienteId);
+      if (!contato) return { erro: 'Contato indisponível neste pedido.' };
+      if (contato.nome === nome) return { erro: '' };
       const atualizado = await tx.cliente.updateMany({ where: { id: String(clienteId), ...contatoAtivo }, data: { nome } });
+      if (atualizado.count) await tx.quadroComentario.create({ data: {
+        cartaoId: id, ...dadosAtividadeQuadro(usuario, 'Alterou o nome de um contato do pedido.'),
+      } });
       return { erro: atualizado.count ? '' : 'Contato indisponível.' };
     }
     const pedido = await tx.pedidoCliente.findUnique({ where: { cartao: chave }, select: { contatosGerenciados: true } });
