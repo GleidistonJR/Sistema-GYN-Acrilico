@@ -382,7 +382,7 @@ export default function ResumoOrcamento({
             </button>
           </div>
           <button type="button" onClick={abrirVenda} className="flex w-full min-h-12 items-center justify-center gap-2 rounded-xl bg-success-soft px-4 py-3 font-bold text-success-ink hover:bg-surface-hover">
-            <ShoppingCart size={18} />{itens.length ? 'Gerar venda' : 'Consultar envios de venda'}
+            <ShoppingCart size={18} />{itens.length ? 'Gerar venda' : 'Criar venda'}
           </button>
         </div>
       </section>

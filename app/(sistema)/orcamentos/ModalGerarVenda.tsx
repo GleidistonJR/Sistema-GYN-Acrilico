@@ -103,7 +103,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
   const [cadastrandoCliente, setCadastrandoCliente] = useState(false);
   const [avisoCadastro, setAvisoCadastro] = useState('');
   const [telefone, setTelefone] = useState(() => /^[+\d\s().-]+$/.test(cliente.clienteContato) ? mascararTelefone(cliente.clienteContato) : '');
-  const [linhas, setLinhas] = useState<ItemVenda[]>(() => emPainel && !itens.length
+  const [linhas, setLinhas] = useState<ItemVenda[]>(() => !itens.length
     ? [{ chave: 'inicial', sku: '', material: '', editando: false, quantidade: 1, valorUnitario: 0 }]
     : itensParaPdf(itens).map((item, index) => ({
     chave: itens[index].id, sku: '', material: '', editando: false,
@@ -218,8 +218,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
               {p.blingNumero ? `Pedido ${p.blingNumero}` : `Tentativa ${p.id.slice(0, 8)}`} · {dataHora.format(new Date(p.criadoEm))} · Retomar
             </button>)}
           </section>}
-          {linhas.length === 0 && !pendentes.length && !tentativa && !erroConexao && <p className="text-sm text-muted">Adicione itens ao orçamento para gerar uma venda.</p>}
-          {linhas.length > 0 && !retomada && <>
+          {!retomada && <>
           <fieldset disabled={bloqueado} className="grid gap-3 sm:grid-cols-2">
             <legend className="mb-2 font-semibold">Comprador e cadastro no Bling</legend>
             <BuscaBling<ClienteBling> tipo="cliente" rotulo="Buscar cliente por nome ou CPF/CNPJ" ativo={aberto && !bloqueado}
@@ -320,7 +319,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
         <footer className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-line bg-surface px-5 py-4">
           <button type="button" onClick={fecharModal} disabled={enviando} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Fechar</button>
           {(resultado.trelloUrl || resultado.quadroCartaoId) && novaVenda && <button type="button" onClick={novaVenda} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Preparar outra venda</button>}
-          {!resultado.trelloUrl && !resultado.quadroCartaoId && (linhas.length > 0 || tentativa) && <button type="submit" disabled={enviando || (!tentativa && (!formas.length || totalParcelas !== total || total <= 0))}
+          {!resultado.trelloUrl && !resultado.quadroCartaoId && <button type="submit" disabled={enviando || (!tentativa && (!formas.length || totalParcelas !== total || total <= 0))}
             className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50">
             {enviando ? 'Enviando…' : tentativa ? 'Consultar e continuar' : 'Confirmar venda'}
           </button>}
