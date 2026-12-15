@@ -130,7 +130,14 @@ export function DescricaoCartao({ somenteLeitura, className }: { somenteLeitura:
   const edicao = useEdicao();
   return somenteLeitura ? <p className="whitespace-pre-wrap break-words text-sm">{edicao.textos.descricao || 'Sem descrição.'}</p> : <>
     <textarea aria-label="Descrição" value={edicao.textos.descricao} rows={7} maxLength={16000} className={className}
-      onChange={evento => edicao.digitar('descricao', evento.target.value)} onBlur={() => void edicao.salvar('descricao')} />
+      title="Enter salva · Shift + Enter quebra a linha" enterKeyHint="done"
+      onChange={evento => edicao.digitar('descricao', evento.target.value)}
+      onBlur={() => void edicao.salvar('descricao')}
+      onKeyDown={evento => {
+        if (evento.key !== 'Enter' || evento.shiftKey || evento.nativeEvent.isComposing) return;
+        evento.preventDefault();
+        void edicao.salvar('descricao');
+      }} />
     <EstadoEdicao campo="descricao" />
   </>;
 }
