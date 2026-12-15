@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { createHash } from 'node:crypto';
 import { Fragment } from 'react';
-import { Columns3 } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
@@ -32,16 +31,12 @@ export default async function Quadro() {
   const recolhidas = new Set(preferencias?.quadroColunasRecolhidas);
   const ordens = preferencias?.quadroOrdenacaoColunas;
   const hoje = dataEntregaQuadro.format(new Date());
-  return <section data-quadro className="flex h-full min-h-0 w-full min-w-0 flex-col px-2 pt-3 sm:px-4">
+  return <section data-quadro aria-label="Quadro interno" className="flex h-full min-h-0 w-full min-w-0 flex-col px-2 pt-3 sm:px-4">
     <InteracoesQuadro>
       {quadroTrelloAtivo() && <AtualizarQuadro />}
-      <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b border-line pb-3">
-        <div>
-          <Columns3 className="mb-2 text-info-ink" size={24} aria-hidden="true" />
-          <h1 className="text-3xl font-bold tracking-tight">Quadro interno</h1>
-          {quadroTrelloAtivo() && <p className="mt-1 text-sm text-muted">{falhaTrello ? 'Trello indisponível. Exibindo o último estado carregado.' : 'Conectado ao Trello'}</p>}
-        </div>
+      <header className="flex shrink-0 flex-col items-center gap-2 border-b border-line pb-3">
         <BuscaQuadro />
+        {quadroTrelloAtivo() && <p className="text-center text-sm text-muted">{falhaTrello ? 'Trello indisponível. Exibindo o último estado carregado.' : 'Conectado ao Trello'}</p>}
       </header>
       <AreaQuadro>
         {colunas.map(coluna => {
