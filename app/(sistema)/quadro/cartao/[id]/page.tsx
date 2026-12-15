@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Archive, CheckSquare, Download, MessageSquare, Paperclip } from 'lucide-react';
+import { ArrowLeft, Archive, CheckSquare, Download, Eye, MessageSquare, Paperclip } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
@@ -8,10 +8,12 @@ import { idQuadro, mimePreviaQuadro } from '@/lib/quadro';
 import { FormularioQuadro, SalvarQuadro } from '../../FormularioQuadro';
 import EnviarAnexo from '../../EnviarAnexo';
 import EtiquetasCartao from '../../EtiquetasCartao';
+import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 
 const campo = 'w-full rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
 const secao = 'min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5';
+const acaoAnexo = 'grid size-9 shrink-0 place-items-center rounded-md text-info-ink hover:bg-info-soft';
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
 export default async function CartaoQuadro({ params, searchParams }: {
@@ -81,16 +83,15 @@ export default async function CartaoQuadro({ params, searchParams }: {
           {!!cartao.checklist.length && <progress aria-label="Progresso do checklist" className="h-2 w-full accent-teal-500" value={concluidos} max={cartao.checklist.length} />}
           <ul className="divide-y divide-line">
             {cartao.checklist.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span className={`min-w-0 flex-1 break-words text-sm ${item.concluido ? 'text-muted line-through' : ''}`}>{item.titulo}</span>
-              {somenteLeitura ? <span className="text-xs text-muted">{item.concluido ? 'Concluído' : 'Pendente'}</span> : <>
-                <FormularioQuadro operacao="marcar" cartao={id}>
+              {somenteLeitura ? <MarcarItemQuadro titulo={item.titulo} concluido={item.concluido} somenteLeitura /> : <>
+                <FormularioQuadro key={String(item.concluido)} operacao="marcar" cartao={id} className="min-w-0 flex-1">
                   <input type="hidden" name="item" value={item.id} />
                   <input type="hidden" name="concluido" value={item.concluido ? '0' : '1'} />
-                  <SalvarQuadro>{item.concluido ? 'Reabrir item' : 'Concluir item'}</SalvarQuadro>
+                  <MarcarItemQuadro titulo={item.titulo} concluido={item.concluido} />
                 </FormularioQuadro>
                 <FormularioQuadro operacao="removerItem" cartao={id}>
                   <input type="hidden" name="item" value={item.id} />
-                  <SalvarQuadro>Remover item</SalvarQuadro>
+                  <LixeiraQuadro rotulo={`Remover item ${item.titulo}`} />
                 </FormularioQuadro>
               </>}
             </li>)}
@@ -110,9 +111,11 @@ export default async function CartaoQuadro({ params, searchParams }: {
             {cartao.anexos.map(anexo => <li key={anexo.id} className="flex flex-wrap items-center gap-3 py-2">
               <span className="min-w-0 flex-1 break-all text-sm">{anexo.nome}</span>
               {mimePreviaQuadro(anexo.mime) && <a href={`/api/quadro/anexos?id=${anexo.id}&visualizar=1`}
-                target="_blank" rel="noreferrer" className="text-sm font-semibold text-info-ink hover:underline">Visualizar</a>}
-              <a href={`/api/quadro/anexos?id=${anexo.id}`} download className="inline-flex items-center gap-1 text-sm font-semibold text-info-ink hover:underline">
-                <Download size={14} aria-hidden="true" /> Baixar
+                target="_blank" rel="noreferrer" aria-label={`Visualizar ${anexo.nome}`} title="Visualizar" className={acaoAnexo}>
+                <Eye size={17} aria-hidden="true" />
+              </a>}
+              <a href={`/api/quadro/anexos?id=${anexo.id}`} download aria-label={`Baixar ${anexo.nome}`} title="Baixar" className={acaoAnexo}>
+                <Download size={17} aria-hidden="true" />
               </a>
             </li>)}
           </ul>
@@ -123,20 +126,15 @@ export default async function CartaoQuadro({ params, searchParams }: {
         <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} />
         <section className={secao}>
           <h2 className="font-bold">Colunas e espelhos</h2>
-          <p className="text-sm text-muted">Original em <strong className="text-foreground">{cartao.coluna.nome}</strong></p>
-          {!somenteLeitura && destinos.length > 0 && <FormularioQuadro operacao="mover" cartao={id} className="flex flex-wrap gap-2">
-            <select name="coluna" required defaultValue="" aria-label="Mover o original para" className={`${campo} flex-1`}>
-              <option value="" disabled>Destino do original</option>
-              {destinos.map(coluna => <option key={coluna.id} value={coluna.id}>{coluna.nome}</option>)}
-            </select>
-            <SalvarQuadro>Mover</SalvarQuadro>
-          </FormularioQuadro>}
+          {!somenteLeitura && destinos.length > 0 ? <FormularioQuadro key={cartao.colunaId} operacao="mover" cartao={id}>
+            <SelecionarColunaQuadro atual={cartao.colunaId} opcoes={[cartao.coluna, ...destinos]} className={campo} />
+          </FormularioQuadro> : <p className="text-sm text-muted">Original em <strong className="text-foreground">{cartao.coluna.nome}</strong></p>}
           {cartao.espelhos.length > 0 && <ul className="space-y-1 border-t border-line pt-2">
             {cartao.espelhos.map(espelho => <li key={espelho.colunaId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>{espelho.coluna.nome}</span>
               {!somenteLeitura && <FormularioQuadro operacao="removerEspelho" cartao={id}>
                 <input type="hidden" name="coluna" value={espelho.colunaId} />
-                <SalvarQuadro>Remover espelho</SalvarQuadro>
+                <LixeiraQuadro rotulo={`Remover espelho em ${espelho.coluna.nome}`} />
               </FormularioQuadro>}
             </li>)}
           </ul>}

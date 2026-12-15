@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Search, Tag } from 'lucide-react';
 import { corEtiquetaQuadro, coresEtiquetasQuadro } from '@/lib/quadro';
 import { FormularioQuadro, SalvarQuadro } from './FormularioQuadro';
@@ -13,6 +13,18 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
   cartao: string; selecionadas: Etiqueta[]; disponiveis: Etiqueta[]; arquivado: boolean;
 }) {
   const [busca, setBusca] = useState('');
+  const [aberta, setAberta] = useState(false);
+  const areaBusca = useRef<HTMLDivElement>(null);
+  const entradaBusca = useRef<HTMLInputElement>(null);
+  const idResultados = useId();
+  useEffect(() => {
+    if (!aberta) return;
+    function fecharFora(evento: PointerEvent) {
+      if (evento.target instanceof Node && !areaBusca.current?.contains(evento.target)) setAberta(false);
+    }
+    document.addEventListener('pointerdown', fecharFora);
+    return () => document.removeEventListener('pointerdown', fecharFora);
+  }, [aberta]);
   const chaves = new Set(selecionadas.map(etiqueta => etiqueta.id));
   const resultados = disponiveis.filter(etiqueta => !chaves.has(etiqueta.id) && normalizar(etiqueta.nome).includes(normalizar(busca)));
   function opcao(etiqueta: Etiqueta, marcada: boolean) {
@@ -31,11 +43,24 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
     <h2 className="flex items-center gap-2 font-bold"><Tag size={17} aria-hidden="true" /> Etiquetas</h2>
     <div className="flex flex-wrap gap-2">{selecionadas.map(etiqueta => opcao(etiqueta, true))}</div>
     {!selecionadas.length && <p className="text-sm text-muted">Nenhuma etiqueta selecionada.</p>}
-    {!arquivado && <details className="rounded-lg border border-line">
-      <summary className="cursor-pointer px-3 py-2 text-sm"><Search size={14} className="mr-2 inline" aria-hidden="true" />Pesquisar etiqueta</summary>
-      <div className="space-y-2 border-t border-line p-2">
-        <input type="search" aria-label="Pesquisar etiqueta disponível" placeholder="Nome da etiqueta" value={busca}
-          onChange={evento => setBusca(evento.target.value)} className={`${campo} w-full`} />
+    {!arquivado && <div ref={areaBusca} className="rounded-lg border border-line"
+      onBlur={evento => { if (evento.relatedTarget && !evento.currentTarget.contains(evento.relatedTarget)) setAberta(false); }}
+      onKeyDown={evento => {
+        if (evento.key === 'Escape' && aberta) {
+          evento.preventDefault();
+          evento.stopPropagation();
+          entradaBusca.current?.focus();
+          setAberta(false);
+        }
+      }}>
+      <div className="relative">
+        <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+        <input ref={entradaBusca} type="search" aria-label="Pesquisar etiqueta" aria-controls={idResultados} placeholder="Pesquisar etiqueta"
+          value={busca} onFocus={() => setAberta(true)} onClick={() => setAberta(true)}
+          onChange={evento => { setBusca(evento.target.value); setAberta(true); }}
+          className="w-full rounded-lg bg-surface-soft py-2 pl-9 pr-3 text-sm" />
+      </div>
+      {aberta && <div id={idResultados} className="space-y-2 border-t border-line p-2">
         <div className="flex max-h-48 flex-wrap gap-2 overflow-auto">{resultados.map(etiqueta => opcao(etiqueta, false))}</div>
         {!resultados.length && <p className="text-xs text-muted">Nenhuma etiqueta disponível com esse nome.</p>}
         <FormularioQuadro operacao="criarEtiqueta" cartao={cartao} className="flex flex-wrap gap-2 border-t border-line pt-2">
@@ -45,7 +70,7 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
           </select>
           <SalvarQuadro>Criar e aplicar</SalvarQuadro>
         </FormularioQuadro>
-      </div>
-    </details>}
+      </div>}
+    </div>}
   </section>;
 }
