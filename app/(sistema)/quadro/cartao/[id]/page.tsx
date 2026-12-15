@@ -10,6 +10,7 @@ import EnviarAnexo from '../../EnviarAnexo';
 import AnexosCartao from '../../AnexosCartao';
 import ComentarCartao from '../../ComentarCartao';
 import ResponsaveisCartao from '../../ResponsaveisCartao';
+import ContatosPedido from '../../ContatosPedido';
 import EtiquetasCartao from '../../EtiquetasCartao';
 import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
@@ -58,10 +59,11 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const arquivado = Boolean(cartao.arquivadoEm);
   const somenteLeitura = arquivado || falhaTrello;
   const membrosEditaveis = !somenteLeitura && (quadroLocalAtivo() || !cartao.origemTrello || Boolean(origem));
+  const podeGerenciarContatos = permite(PERFIS_ATENDIMENTO, usuario.role);
   const [vendedores, locais, contatos] = await Promise.all([
     membrosEditaveis ? listarVendedoresQuadro() : [],
     responsaveisSistemaQuadro(cartao.responsaveisSistema),
-    permite(PERFIS_ATENDIMENTO, usuario.role) ? contatosDoCartao(cartao) : [],
+    podeGerenciarContatos ? contatosDoCartao(cartao) : [],
   ]);
   const responsaveis = responsaveisVisiveisQuadro(cartao, locais);
   const disponiveis = vendedores.filter(vendedor => !responsaveis.some(item => item.id === vendedor.id)
@@ -144,6 +146,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
       </div>
 
       <aside className="space-y-5">
+        {podeGerenciarContatos && <ContatosPedido cartao={id} contatos={contatos} />}
         <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} />
         <section className={secao}>
           <h2 className="font-bold">Colunas e espelhos</h2>

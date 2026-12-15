@@ -145,6 +145,7 @@ model PedidoCliente {
   resumo   String?
   criadoEm DateTime
   vinculos PedidoClienteVinculo[]
+  contatosGerenciados Boolean @default(false)
 
   @@index([telefone, criadoEm])
   @@index([numero])

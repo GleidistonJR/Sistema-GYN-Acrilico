@@ -1,0 +1,118 @@
+'use client';
+
+import { useEffect, useState, useTransition } from 'react';
+import { Plus, Users, X } from 'lucide-react';
+import { exibirTelefone } from '@/lib/atendimento/regras';
+import { alterarContatosPedido } from './acoesContatosPedido';
+
+type Contato = { id: string; nome: string; telefone: string | null };
+const campo = 'w-full rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
+
+export default function ContatosPedido({ cartao, contatos }: { cartao: string; contatos: Contato[] }) {
+  const [modo, definirModo] = useState<'busca' | 'cadastro' | null>(null);
+  const [busca, definirBusca] = useState('');
+  const [resultados, definirResultados] = useState<Contato[]>([]);
+  const [consulta, definirConsulta] = useState('');
+  const [erroBusca, definirErroBusca] = useState('');
+  const [erro, definirErro] = useState('');
+  const [pendente, transicao] = useTransition();
+  const termo = busca.trim();
+
+  useEffect(() => {
+    if (modo !== 'busca' || termo.length < 2) return;
+    const controller = new AbortController();
+    const espera = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ fila: 'todos', busca: termo });
+        const resposta = await fetch('/api/atendimento/clientes?' + params, { signal: controller.signal });
+        if (!resposta.ok) throw new Error();
+        const { clientes } = await resposta.json();
+        definirResultados(clientes);
+        definirErroBusca('');
+      } catch {
+        if (controller.signal.aborted) return;
+        definirResultados([]);
+        definirErroBusca('Não foi possível buscar os contatos.');
+      }
+      definirConsulta(termo);
+    }, 200);
+    return () => {
+      clearTimeout(espera);
+      controller.abort();
+    };
+  }, [modo, termo]);
+
+  const opcoes = resultados.filter(item => !contatos.some(contato => contato.id === item.id));
+  function salvar(operacao: string, form = new FormData()) {
+    definirErro('');
+    form.set('operacao', operacao);
+    transicao(async () => {
+      try {
+        const resultado = await alterarContatosPedido(cartao, form);
+        definirErro(resultado.erro);
+        if (!resultado.erro && operacao !== 'remover') {
+          definirModo(null);
+          definirBusca('');
+        }
+      } catch {
+        definirErro('Não foi possível salvar o vínculo. Tente novamente.');
+      }
+    });
+  }
+
+  return <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
+    <header className="flex items-center justify-between gap-2">
+      <h2 className="flex items-center gap-2 font-bold"><Users size={18} aria-hidden="true" /> Contatos do pedido</h2>
+      <button type="button" aria-label={modo ? 'Fechar gerenciamento de contatos' : 'Adicionar contato ao pedido'}
+        aria-expanded={Boolean(modo)} disabled={pendente} onClick={() => definirModo(modo ? null : 'busca')}
+        className="grid size-8 place-items-center rounded-lg border border-line hover:bg-surface-muted">
+        {modo ? <X size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+      </button>
+    </header>
+    {!contatos.length && <p className="text-sm text-muted">Nenhum contato vinculado.</p>}
+    {!!contatos.length && <ul className="divide-y divide-line">
+      {contatos.map(contato => <li key={contato.id} className="flex items-center justify-between gap-2 py-2">
+        <span className="min-w-0 break-words text-sm">{contato.nome}
+          {contato.telefone && <span className="block text-xs text-muted">{exibirTelefone(contato.telefone)}</span>}
+        </span>
+        <button type="button" className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-muted hover:text-danger-ink"
+          aria-label={`Desvincular ${contato.nome}`} title="Desvincular deste pedido" disabled={pendente}
+          onClick={() => {
+            const form = new FormData();
+            form.set('cliente', contato.id);
+            salvar('remover', form);
+          }}><X size={16} aria-hidden="true" /></button>
+      </li>)}
+    </ul>}
+    {modo === 'busca' && <div className="space-y-2">
+      <input autoFocus type="search" aria-label="Buscar contato" placeholder="Buscar por nome ou telefone" className={campo}
+        value={busca} onChange={evento => definirBusca(evento.target.value)} maxLength={120} />
+      {termo.length >= 2 && <div className="max-h-48 overflow-auto" aria-live="polite">
+        {consulta !== termo ? <p className="text-sm text-muted">Buscando…</p>
+          : erroBusca || !opcoes.length ? <p className="text-sm text-muted">{erroBusca || 'Nenhum contato disponível.'}</p>
+          : opcoes.map(contato => <button key={contato.id} type="button" disabled={pendente}
+            className="block w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-surface-muted"
+            onClick={() => {
+              const form = new FormData();
+              form.set('cliente', contato.id);
+              salvar('vincular', form);
+            }}>{contato.nome}{contato.telefone && <span className="block text-xs text-muted">{exibirTelefone(contato.telefone)}</span>}</button>)}
+      </div>}
+      <button type="button" disabled={pendente} className="text-sm font-semibold text-info-ink hover:underline"
+        onClick={() => definirModo('cadastro')}>Cadastrar novo contato</button>
+    </div>}
+    {modo === 'cadastro' && <form onSubmit={evento => {
+      evento.preventDefault();
+      if (!pendente) salvar('cadastrar', new FormData(evento.currentTarget));
+    }} className="space-y-2">
+      <input autoFocus name="nome" required maxLength={120} aria-label="Nome do novo contato" placeholder="Nome" className={campo} />
+      <input type="tel" name="telefone" required maxLength={30} aria-label="Telefone do novo contato" placeholder="Telefone com DDD" className={campo} />
+      <div className="flex flex-wrap gap-3">
+        <button disabled={pendente} className="rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:bg-surface-muted">Cadastrar e vincular</button>
+        <button type="button" disabled={pendente} onClick={() => definirModo('busca')} className="text-sm text-muted hover:underline">Voltar à busca</button>
+      </div>
+    </form>}
+    {pendente && <p role="status" className="text-sm text-muted">Salvando…</p>}
+    {erro && <p role="alert" className="text-sm text-danger-ink">{erro}</p>}
+  </section>;
+}

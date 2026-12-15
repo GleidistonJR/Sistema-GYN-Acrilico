@@ -6,7 +6,7 @@ import { exigirUsuario } from '@/lib/autorizacao';
 import { prisma } from '@/lib/prisma';
 import { PERFIS_ATENDIMENTO } from '@/lib/permissoes';
 import { validarApelido } from '@/lib/whatsapp/assinatura.mjs';
-import { variantesTelefone } from '@/lib/whatsapp/conteudo.mjs';
+import { obterOuCriarCliente } from '@/lib/atendimento/obterOuCriarCliente';
 import { normalizarTelefone, validarTexto } from '@/lib/atendimento/regras';
 
 type Resultado = { sucesso: boolean; mensagem: string; clienteCriadoId?: string; nomeSalvo?: string };
@@ -23,45 +23,7 @@ export async function alterarAtendimento(_anterior: Resultado, form: FormData): 
     } else if (acao === 'criarCliente') {
       const nome = validarTexto(form.get('nome'), 120);
       const telefone = normalizarTelefone(form.get('telefone'));
-      const variantes = variantesTelefone(telefone);
-      const telefones = variantes.flatMap(valor => [valor, valor.slice(1), valor.slice(3), '+' + valor.slice(3)]);
-      const jids = variantes.map(valor => valor.slice(1) + '@c.us');
-      const chave = variantes.reduce((menor, valor) => valor.length < menor.length ? valor : menor, telefone);
-
-      async function obterOuCriar() {
-        return prisma.$transaction(async tx => {
-          // Serializa cadastros simultâneos, inclusive para variantes com ou sem o nono dígito.
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${chave}, 217))`;
-          const [existente] = await tx.$queryRaw<Array<{ id: string; conversaExcluidaEm: Date | null; ultimaMensagemEm: Date | null }>>`
-            WITH candidatos AS (
-              SELECT id, 2 AS prioridade FROM "Cliente" WHERE telefone IN (${Prisma.join(telefones)})
-              UNION ALL
-              SELECT "clienteId", CASE WHEN jid = ${jids[0]} THEN 0 ELSE 1 END
-              FROM "IdentidadeWhatsApp" WHERE jid IN (${Prisma.join(jids)})
-            ), correspondencias AS (
-              SELECT id, MIN(prioridade) AS prioridade FROM candidatos GROUP BY id
-            )
-            SELECT c.id, c."conversaExcluidaEm", c."ultimaMensagemEm"
-            FROM correspondencias JOIN "Cliente" c USING (id)
-            ORDER BY correspondencias.prioridade, c."ultimaMensagemEm" DESC NULLS LAST,
-              (c.telefone = ${telefone}) DESC NULLS LAST, c."createdAt", c.id
-            LIMIT 1`;
-          if (existente) {
-            if (existente.conversaExcluidaEm && !existente.ultimaMensagemEm) {
-              await tx.cliente.updateMany({
-                where: { id: existente.id, ultimaMensagemEm: null, conversaExcluidaEm: existente.conversaExcluidaEm },
-                data: { ultimaMensagemEm: new Date() },
-              });
-            }
-            return { id: existente.id, criado: false };
-          }
-          const cliente = await tx.cliente.create({
-            data: { nome, telefone, responsavelId: usuario.id, atribuicoes: { create: { atorId: usuario.id, novoId: usuario.id } } },
-            select: { id: true },
-          });
-          return { id: cliente.id, criado: true };
-        });
-      }
+      const obterOuCriar = () => prisma.$transaction(tx => obterOuCriarCliente(tx, nome, telefone, usuario.id));
 
       let cliente;
       try { cliente = await obterOuCriar(); }

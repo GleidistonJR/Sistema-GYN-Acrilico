@@ -92,7 +92,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const dados = await request.json().catch(() => null);
   const cartao = dados?.cartao;
   if (typeof cartao !== 'string' || !/^[a-z\d]{1,100}$/i.test(cartao)) return json({ erro: 'Pedido inválido.' }, 400);
-  const pedido = await prisma.pedidoCliente.findUnique({ where: { cartao }, select: { telefone: true } });
+  const pedido = await prisma.pedidoCliente.findUnique({ where: { cartao }, select: { telefone: true, contatosGerenciados: true } });
   if (!pedido) {
     if (quadroLocalAtivo()) return json({ erro: 'Pedido indisponível.' }, 404);
     let importado;
@@ -105,12 +105,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!importado) return json({ erro: 'Pedido indisponível.' }, 404);
     await prisma.$transaction(async tx => {
       await tx.pedidoCliente.createMany({ data: [importado], skipDuplicates: true });
-      const registrado = await tx.pedidoCliente.findUniqueOrThrow({ where: { cartao }, select: { telefone: true } });
-      if (telefonePedido(acesso.cliente.telefone) !== registrado.telefone) {
+      const registrado = await tx.pedidoCliente.findUniqueOrThrow({ where: { cartao }, select: { telefone: true, contatosGerenciados: true } });
+      if (registrado.contatosGerenciados || telefonePedido(acesso.cliente.telefone) !== registrado.telefone) {
         await tx.pedidoClienteVinculo.createMany({ data: [{ cartao, clienteId: id }], skipDuplicates: true });
       }
     });
-  } else if (telefonePedido(acesso.cliente.telefone) !== pedido.telefone) {
+  } else if (pedido.contatosGerenciados || telefonePedido(acesso.cliente.telefone) !== pedido.telefone) {
     await prisma.pedidoClienteVinculo.createMany({ data: [{ cartao, clienteId: id }], skipDuplicates: true });
   }
   return json({ ok: true });
@@ -127,7 +127,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (typeof cartao !== 'string' || !/^[a-z\d]{1,100}$/i.test(cartao)
     || typeof clienteId !== 'string' || !clienteId || clienteId.length > 100) return json({ erro: 'Vínculo inválido.' }, 400);
   const pedido = await prisma.pedidoCliente.findFirst({
-    where: { cartao, ...pedidosDoCliente(acesso.cliente) }, select: { telefone: true },
+    where: { cartao, ...pedidosDoCliente(acesso.cliente) }, select: { telefone: true, contatosGerenciados: true },
   });
   if (!pedido) return json({ erro: 'Pedido indisponível nesta conversa.' }, 404);
   if (remover === true) {
@@ -135,7 +135,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   } else {
     const destino = await acessoConversa(clienteId);
     if (!destino) return json({ erro: 'Contato indisponível.' }, 404);
-    if (telefonePedido(destino.cliente.telefone) === pedido.telefone) return json({ erro: 'Este contato já está vinculado pelo telefone da venda.' }, 409);
+    if (!pedido.contatosGerenciados && telefonePedido(destino.cliente.telefone) === pedido.telefone) return json({ erro: 'Este contato já está vinculado pelo telefone da venda.' }, 409);
     await prisma.pedidoClienteVinculo.createMany({ data: [{ cartao, clienteId }], skipDuplicates: true });
   }
   return json({ ok: true });
