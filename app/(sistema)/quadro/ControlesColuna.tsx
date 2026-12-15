@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, useTransition, type ReactNode } from 'react';
-import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react';
+import { GripVertical, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { atualizarQuadro, lembrarColunaRecolhida } from './actions';
 import { FormularioQuadro, SalvarQuadro } from './FormularioQuadro';
 
@@ -61,12 +61,13 @@ export function InserirColuna({ antes, vazio }: { antes?: string; vazio?: boolea
       <SalvarQuadro>Adicionar coluna</SalvarQuadro>
     </FormularioQuadro>
   </div>;
-  return <div className={`group flex shrink-0 self-stretch justify-center pt-3 ${vazio ? 'w-auto' : 'w-9'}`}>
-    <button type="button" aria-label="Inserir coluna" onClick={() => abrir(true)}
-      className={`grid h-8 w-8 place-items-center rounded-full border border-line bg-surface text-info-ink hover:border-info-line focus-visible:opacity-100 ${vazio ? '' : 'opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100'}`}>
-      <Plus size={16} aria-hidden="true" />
-    </button>
-  </div>;
+  if (vazio) return <button type="button" onClick={() => abrir(true)}
+    className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-info-ink">
+    Nova coluna
+  </button>;
+  return <button type="button" aria-label="Inserir coluna" title="Dê dois cliques para inserir uma coluna"
+    className="w-2.5 shrink-0 cursor-default self-stretch focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-info-ink"
+    onDoubleClick={() => abrir(true)} onClick={evento => { if (evento.detail === 0) abrir(true); }} />;
 }
 
 export function NomeColuna({ id, nome }: { id: string; nome: string }) {
