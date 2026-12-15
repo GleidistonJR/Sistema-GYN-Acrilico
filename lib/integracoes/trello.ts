@@ -84,32 +84,6 @@ export async function importarPedidoParaVinculo(atalho: string) {
   return pedidoDoCartao(card) ?? { ...dados, telefone: '', resumo: null };
 }
 
-export async function* lotesPedidosTrello(inicio: number, fim: number) {
-  const config = configuracaoTrello();
-  if (!config) throw new Error('Integração do Trello indisponível.');
-  const quadro = await quadroTrello(config);
-  const intervalos = [{ inicio, fim }];
-  while (intervalos.length) {
-    const intervalo = intervalos.pop()!;
-    const consulta = new URLSearchParams({
-      fields: camposBusca, limit: '1000',
-      since: new Date(intervalo.inicio - 1000).toISOString(), before: new Date(intervalo.fim).toISOString(),
-    });
-    const cartoes = await trello<CartaoBusca[]>(config, `/boards/${quadro}/cards/all?${consulta}`);
-    const data = (id?: string) => id && /^[a-f0-9]{24}$/i.test(id) ? parseInt(id.slice(0, 8), 16) * 1000 : NaN;
-    if (!Array.isArray(cartoes) || cartoes.some(c => !(data(c.id) >= intervalo.inicio - 1000 && data(c.id) <= intervalo.fim))) {
-      throw new Error('O Trello retornou cartões fora do intervalo.');
-    }
-    if (cartoes.length < 1000) {
-      yield cartoes.filter(c => !c.mirrorSourceId && c.idBoard === quadro && data(c.id) >= intervalo.inicio && data(c.id) < intervalo.fim);
-      continue;
-    }
-    const meio = Math.floor((intervalo.inicio + intervalo.fim) / 2000) * 1000;
-    if (meio <= intervalo.inicio) throw new Error('O intervalo excedeu o limite de cartões do Trello.');
-    intervalos.push({ inicio: intervalo.inicio, fim: meio }, { inicio: meio, fim: intervalo.fim });
-  }
-}
-
 const listaFinanceira = (nome: string) => /^(?:financeiro\b|antigos nao pagos$)/.test(nomeNormalizado(nome));
 const listaEntrega = (nome: string) => /^entregues?(?:\s|$)/.test(nomeNormalizado(nome));
 type QuadroPedidos = { quadro: string; listas: ListaPedido[]; financeiro: CartaoFinanceiro[] };

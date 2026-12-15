@@ -1,43 +1,13 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { bling, ErroPlataforma, tokenBling } from './bling';
-import { dadosPedidoDoCartao, indexarTelefonesLocais, numeroPedido, pedidoDoCartao, telefonePedido } from './pedidosCliente.mjs';
-import { lotesPedidosTrello } from './trello';
-import { quadroLocalAtivo } from '@/lib/modoQuadro';
+import { numeroPedido, telefonePedido } from './pedidosCliente.mjs';
 
 type Venda = { id: number; numero: number; data: string; contato?: { id: number; nome: string } };
 type Contato = { nome: string; telefone?: string; celular?: string };
 const dia = 86_400_000;
 const fuso = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', dateStyle: 'short' });
 const pausa = () => new Promise(resolve => setTimeout(resolve, 400));
-
-async function sincronizarTrello(historico: boolean, contatos: Parameters<typeof indexarTelefonesLocais>[0]) {
-  const fim = Math.ceil(Date.now() / 1000) * 1000 + 1000;
-  const locais = indexarTelefonesLocais(contatos);
-  let novos = 0;
-  let corrigidos = 0;
-  for await (const lote of lotesPedidosTrello(historico ? Date.UTC(2010, 0, 1) : fim - 3 * dia, fim)) {
-    const pedidos = lote.flatMap(cartao => {
-      const pedido = pedidoDoCartao(cartao, undefined, locais);
-      if (pedido) return [pedido];
-      const dados = dadosPedidoDoCartao(cartao);
-      return dados?.numero && !pedido ? [{ ...dados, telefone: '', resumo: null }] : [];
-    });
-    // Guarde cartões com número, inclusive sem telefone, para cruzar futuras vendas do Bling.
-    if (!pedidos.length) continue;
-    novos += (await prisma.pedidoCliente.createMany({ data: pedidos, skipDuplicates: true })).count;
-    const vazios = new Set((await prisma.pedidoCliente.findMany({
-      where: { cartao: { in: pedidos.map(p => p.cartao) }, telefone: '' }, select: { cartao: true },
-    })).map(p => p.cartao));
-    for (const pedido of pedidos) {
-      if (!pedido.telefone || !vazios.has(pedido.cartao)) continue;
-      corrigidos += (await prisma.pedidoCliente.updateMany({
-        where: { cartao: pedido.cartao, telefone: '' }, data: { telefone: pedido.telefone },
-      })).count;
-    }
-  }
-  return { novos, corrigidos };
-}
 
 async function sincronizarBling(historico: boolean, telefones: Set<string>) {
   const agora = Date.now();
@@ -81,9 +51,9 @@ async function sincronizarBling(historico: boolean, telefones: Set<string>) {
           .filter((telefone): telefone is string => Boolean(telefone && telefones.has(telefone))));
         if (candidatos.size !== 1) continue;
         const [telefone] = candidatos;
-        const trello = existentes.filter(p => !p.cartao.startsWith('blingVenda'));
-        const iguais = trello.filter(p => p.telefone === telefone);
-        const correspondente = iguais.length === 1 ? iguais[0] : trello.length === 1 && !trello[0].telefone ? trello[0] : null;
+        const cartoes = existentes.filter(p => !p.cartao.startsWith('blingVenda'));
+        const iguais = cartoes.filter(p => p.telefone === telefone);
+        const correspondente = iguais.length === 1 ? iguais[0] : cartoes.length === 1 && !cartoes[0].telefone ? cartoes[0] : null;
         if (correspondente) {
           await prisma.$transaction(async tx => {
             const atualizado = await tx.pedidoCliente.updateMany({
@@ -114,11 +84,8 @@ async function sincronizarBling(historico: boolean, telefones: Set<string>) {
   return { novos, conciliados };
 }
 
-export async function sincronizarPedidos(historico: boolean) {
+export async function sincronizarPedidosBling(historico: boolean) {
   const contatos = await prisma.cliente.findMany({ where: { telefone: { not: null } }, select: { id: true, telefone: true } });
   const telefones = new Set(contatos.map(c => telefonePedido(c.telefone)).filter((n): n is string => Boolean(n)));
-  const trello = quadroLocalAtivo() ? { novos: 0, corrigidos: 0 }
-    : await sincronizarTrello(historico, contatos).catch((erro: unknown) => ({ erro: String(erro) }));
-  const bling = await sincronizarBling(historico, telefones).catch((erro: unknown) => ({ erro: String(erro) }));
-  return { trello, bling };
+  return sincronizarBling(historico, telefones);
 }

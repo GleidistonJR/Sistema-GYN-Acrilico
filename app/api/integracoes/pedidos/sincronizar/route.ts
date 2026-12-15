@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { sincronizarPedidos } from '@/lib/integracoes/sincronizarPedidos';
+import { sincronizarPedidosBling } from '@/lib/integracoes/sincronizarPedidos';
 import { atualizarQuadroDoMes, importarHistoricoQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 
 const headers = { 'Cache-Control': 'no-store' };
@@ -34,9 +34,8 @@ export async function POST(request: Request) {
         return Response.json({ erro: 'O Trello não confirmou a atualização do quadro.' }, { status: 502, headers });
       }
     }
-    const resultado = await sincronizarPedidos(consulta.has('historico'));
-    const status = 'erro' in resultado.trello || 'erro' in resultado.bling ? 502 : 200;
-    return Response.json(resultado, { status, headers });
+    const bling = await sincronizarPedidosBling(consulta.has('historico'));
+    return Response.json({ bling }, { headers });
   } catch (erro) {
     console.error('Falha na sincronização de pedidos.', erro instanceof Error ? erro.message : '');
     return Response.json({ erro: 'A sincronização não foi concluída.' }, { status: 502, headers });
