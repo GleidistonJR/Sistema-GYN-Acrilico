@@ -33,7 +33,7 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
   const consultarSilenciado = atendimento && painelAberto && ativos === false;
   const [totalInternas, setTotalInternas] = useState(0);
   const [permissao, setPermissao] = useState<NotificationPermission | null>(null);
-  const [janela, setJanela] = useState<{ colegaId: string | null; minimizada: boolean } | null>(null);
+  const [janela, setJanela] = useState<{ colegaId: string | null; minimizada: boolean; mostrarColegas?: boolean } | null>(null);
   const [novoInterno, setNovoInterno] = useState<AvisoInterno | null>(null);
   const janelaAberta = janela !== null;
   const janelaExpandida = janelaAberta && !janela.minimizada;
@@ -209,14 +209,16 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
   return (
     <div className="flex shrink-0 items-center gap-1">
       {chatInterno && <button type="button" aria-label={avisoInterno} title={avisoInterno} aria-expanded={janelaExpandida}
-        onClick={() => setJanela(atual => atual ? { ...atual, minimizada: !atual.minimizada } : { colegaId: null, minimizada: false })}
+        onClick={() => setJanela(atual => atual && !atual.minimizada
+          ? { ...atual, minimizada: true } : { colegaId: atual?.colegaId ?? null, minimizada: false, mostrarColegas: true })}
         className={`relative grid size-9 place-items-center rounded-md hover:bg-surface-muted ${pendentesInternas ? 'text-success-ink' : 'text-secondary'}`}>
         <MessageSquare size={19} aria-hidden="true" />
         {pendentesInternas > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-chat-action px-1 text-center text-[10px] leading-4 font-semibold text-white">
           {pendentesInternas > 99 ? '99+' : pendentesInternas}
         </span>}
       </button>}
-      {chatInterno && janela && <JanelaChatInterno usuarioId={usuarioId} colegaId={janela.colegaId} minimizada={janela.minimizada} aviso={novoInterno}
+      {chatInterno && janela && <JanelaChatInterno usuarioId={usuarioId} colegaId={janela.colegaId} minimizada={janela.minimizada}
+        mostrarColegas={janela.mostrarColegas} aviso={novoInterno}
         selecionar={colegaId => setJanela({ colegaId, minimizada: false })}
         alternar={() => setJanela(atual => atual && { ...atual, minimizada: !atual.minimizada })}
         fechar={() => { setJanela(null); setNovoInterno(null); }} />}

@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, ChevronUp, GripVertical, MessageSquare, Minus, X } from 'lucide-react';
+import { ArrowLeft, ChevronUp, GripVertical, MessageSquare, Minus, Search, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as EventoPonteiro } from 'react';
 import { createPortal } from 'react-dom';
 import PainelChatInterno, { type Colega } from './PainelChatInterno';
@@ -8,6 +8,7 @@ import type { AvisoInterno } from '../components/AvisosAtendimento';
 
 type DadosChat = { eu: string; colegas: Colega[]; pendentes: string[] };
 type Posicao = { x: number; y: number };
+const normalizarNome = (valor: string) => valor.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
 
 function limitarPosicao(posicao: Posicao, painel: HTMLElement): Posicao {
   const margem = 8;
@@ -18,9 +19,9 @@ function limitarPosicao(posicao: Posicao, painel: HTMLElement): Posicao {
   };
 }
 
-export default function JanelaChatInterno({ usuarioId, colegaId, minimizada, aviso, selecionar, alternar, fechar }: {
+export default function JanelaChatInterno({ usuarioId, colegaId, minimizada, mostrarColegas, aviso, selecionar, alternar, fechar }: {
   usuarioId: string;
-  colegaId: string | null; minimizada: boolean; aviso: AvisoInterno | null;
+  colegaId: string | null; minimizada: boolean; mostrarColegas?: boolean; aviso: AvisoInterno | null;
   selecionar: (id: string | null) => void; alternar: () => void; fechar: () => void;
 }) {
   const painel = useRef<HTMLElement>(null);
@@ -29,6 +30,7 @@ export default function JanelaChatInterno({ usuarioId, colegaId, minimizada, avi
   const [dados, setDados] = useState<DadosChat | null>(null);
   const [erro, setErro] = useState(false);
   const [tentativa, setTentativa] = useState(0);
+  const [busca, setBusca] = useState('');
   const [interagiu, setInteragiu] = useState(false);
   const chavePosicao = `gyn:posicao-chat-interno:${usuarioId}`;
   const [posicao, setPosicao] = useState<Posicao | null>(() => {
@@ -134,8 +136,18 @@ export default function JanelaChatInterno({ usuarioId, colegaId, minimizada, avi
   }, [tentativa]);
 
   const colega = dados?.colegas.find(item => item.id === colegaId);
-  const nome = colega?.nome || (colegaId === aviso?.colegaId ? aviso.nome : 'Chat interno');
-  const mostrarAviso = aviso && (minimizada || !interagiu || aviso.colegaId !== colegaId);
+  const termos = normalizarNome(busca).trim().split(/\s+/).filter(Boolean);
+  const colegasVisiveis = dados?.colegas.filter(item => {
+    const nomeNormalizado = normalizarNome(item.nome);
+    return termos.every(termo => nomeNormalizado.includes(termo));
+  });
+  const mostrarBusca = !minimizada && (mostrarColegas || !colegaId || (!!dados && !colega));
+  function abrirConversa(id: string | null) {
+    setBusca('');
+    selecionar(id);
+  }
+  const nome = mostrarBusca ? 'Chat interno' : colega?.nome || (colegaId === aviso?.colegaId ? aviso.nome : 'Chat interno');
+  const mostrarAviso = aviso && (mostrarBusca || minimizada || !interagiu || aviso.colegaId !== colegaId);
   const acao = 'grid size-8 shrink-0 place-items-center rounded-md text-secondary hover:bg-surface-muted focus-visible:outline-2';
 
   return createPortal(<section ref={painel} aria-labelledby={titulo} onPointerDown={() => setInteragiu(true)}
@@ -144,8 +156,8 @@ export default function JanelaChatInterno({ usuarioId, colegaId, minimizada, avi
     style={posicao ? { left: posicao.x, top: posicao.y } : undefined}
     className={`fixed z-[70] flex w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border bg-surface text-foreground shadow-2xl print:hidden ${posicao ? '' : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-3 sm:bottom-4 sm:right-5'} ${mostrarAviso ? 'border-success-ink' : 'border-line'} ${minimizada ? '' : 'h-[min(29rem,calc(100dvh-5rem))]'}`}>
       <header className="flex min-h-12 shrink-0 items-center gap-1 border-b border-line bg-surface px-2">
-        {colegaId && !minimizada && <button type="button" className={acao} aria-label="Mostrar colegas" title="Mostrar colegas"
-          onClick={() => selecionar(null)}><ArrowLeft size={17} /></button>}
+        {colegaId && !minimizada && !mostrarBusca && <button type="button" className={acao} aria-label="Mostrar colegas" title="Mostrar colegas"
+          onClick={() => abrirConversa(null)}><ArrowLeft size={17} /></button>}
         <div onPointerDown={iniciarArrasto} onPointerMove={moverArrasto} onPointerUp={encerrarArrasto}
           onPointerCancel={encerrarArrasto} onLostPointerCapture={encerrarArrasto}
           className={`flex min-w-0 flex-1 touch-none select-none items-center gap-1.5 ${arrastando ? 'cursor-grabbing' : 'cursor-grab'}`}>
@@ -154,7 +166,7 @@ export default function JanelaChatInterno({ usuarioId, colegaId, minimizada, avi
             <GripVertical size={16} aria-hidden="true" />
           </button>
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-success-soft text-xs font-semibold text-success-ink" aria-hidden="true">
-            {colegaId ? nome.charAt(0).toUpperCase() : <MessageSquare size={15} />}
+            {colegaId && !mostrarBusca ? nome.charAt(0).toUpperCase() : <MessageSquare size={15} />}
           </span>
           <h2 id={titulo} className="min-w-0 truncate text-sm font-semibold" title={nome}>{nome}</h2>
         </div>
@@ -165,15 +177,30 @@ export default function JanelaChatInterno({ usuarioId, colegaId, minimizada, avi
         <button type="button" onClick={fechar} aria-label="Fechar chat interno" title="Fechar" className={acao}><X size={17} /></button>
       </header>
       {mostrarAviso && <div role="status" className="shrink-0 border-b border-line bg-success-soft px-2 py-1">
-        <button type="button" onClick={() => { setInteragiu(true); selecionar(aviso.colegaId); }}
+        <button type="button" onClick={() => { setInteragiu(true); abrirConversa(aviso.colegaId); }}
           className="block w-full rounded-md px-2 py-1 text-left hover:bg-foreground/5">
           <span className="block truncate text-xs font-semibold text-success-ink">Nova mensagem de {aviso.nome}</span>
           {(minimizada || aviso.colegaId !== colegaId) && <span className="block truncate text-xs text-foreground">{aviso.previa}</span>}
         </button>
       </div>}
+      {mostrarBusca && <div className="shrink-0 border-b border-line px-3 py-2">
+        <label className="relative block">
+          <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <input type="search" autoFocus autoComplete="off" maxLength={120} value={busca} placeholder="Buscar colaborador"
+            aria-label="Buscar colaborador" aria-controls={corpo}
+            onChange={evento => setBusca(evento.currentTarget.value)}
+            onFocus={evento => evento.currentTarget.select()}
+            onKeyDown={evento => {
+              if (evento.key !== 'Enter' || evento.nativeEvent.isComposing || !termos.length || colegasVisiveis?.length !== 1) return;
+              evento.preventDefault();
+              abrirConversa(colegasVisiveis[0].id);
+            }} className="min-h-10 w-full rounded-lg border border-line bg-surface-muted py-2 pl-9 pr-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-success-ink" />
+        </label>
+      </div>}
       <div id={corpo} className={minimizada ? 'hidden' : 'flex min-h-0 flex-1'}>
-      {dados ? <PainelChatInterno eu={dados.eu} colegas={dados.colegas} colega={colega} compacto pausado={minimizada} leituraAtiva={!minimizada && interagiu}
-        pendentesIniciais={dados.pendentes} onSelecionar={selecionar} /> : (
+      {dados ? <PainelChatInterno eu={dados.eu} colegas={dados.colegas} colegasVisiveis={colegasVisiveis} colega={colega} compacto
+        mostrarColegas={mostrarBusca} pausado={minimizada || mostrarBusca} leituraAtiva={!minimizada && !mostrarBusca && interagiu}
+        pendentesIniciais={dados.pendentes} onSelecionar={abrirConversa} /> : (
         <div className="grid flex-1 place-content-center gap-3 px-5 text-center text-sm text-muted">
           {erro ? <>
             <p role="alert">Não foi possível abrir o chat interno.</p>

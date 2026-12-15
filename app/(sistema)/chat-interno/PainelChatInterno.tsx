@@ -44,10 +44,11 @@ function marcarApagadas(mensagens: Mensagem[], ids: number[]) {
   return alterou ? resultado : mensagens;
 }
 
-export default function PainelChatInterno({ eu, colegas, colega, pendentesIniciais, onSelecionar, compacto = false, leituraAtiva = true, pausado = false }: {
+export default function PainelChatInterno({ eu, colegas, colegasVisiveis = colegas, colega, pendentesIniciais, onSelecionar, compacto = false, mostrarColegas = false, leituraAtiva = true, pausado = false }: {
   eu: string; colegas: Colega[]; colega?: Colega; pendentesIniciais: string[];
+  colegasVisiveis?: Colega[];
   onSelecionar?: (id: string | null) => void;
-  compacto?: boolean; leituraAtiva?: boolean; pausado?: boolean;
+  compacto?: boolean; mostrarColegas?: boolean; leituraAtiva?: boolean; pausado?: boolean;
 }) {
   const [pendentes, setPendentes] = useState(pendentesIniciais);
 
@@ -63,12 +64,14 @@ export default function PainelChatInterno({ eu, colegas, colega, pendentesInicia
   }, []);
 
   return <div className={`flex min-h-0 min-w-0 bg-chat-canvas text-foreground ${onSelecionar ? 'flex-1' : 'h-[calc(100dvh-4rem)]'}`}>
-    <aside className={compacto ? `${colega ? 'hidden' : 'flex'} w-full flex-col bg-surface`
+    <aside className={compacto ? `${colega && !mostrarColegas ? 'hidden' : 'flex'} w-full flex-col bg-surface`
       : `${colega ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col border-r border-line bg-surface md:w-64 lg:w-72`} aria-label="Colegas">
       {!onSelecionar && <h1 className="border-b border-line px-5 py-5 text-xl font-semibold">Chat interno</h1>}
       <div className="min-h-0 overflow-y-auto p-2">
-        {!colegas.length && <p className="px-3 py-4 text-sm text-muted">Nenhum colega disponível.</p>}
-        {colegas.map(item => {
+        {!colegasVisiveis.length && <p role="status" className="px-3 py-4 text-sm text-muted">
+          {colegas.length ? 'Nenhum colaborador encontrado.' : 'Nenhum colega disponível.'}
+        </p>}
+        {colegasVisiveis.map(item => {
           const naoLida = pendentes.includes(item.id);
           const selecionado = item.id === colega?.id;
           const classe = `flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left ${compacto ? 'min-h-11' : 'min-h-14'} ${selecionado ? 'bg-success-soft' : 'hover:bg-surface-muted'}`;
@@ -89,8 +92,10 @@ export default function PainelChatInterno({ eu, colegas, colega, pendentesInicia
         })}
       </div>
     </aside>
-    {colega ? <ConversaInterna key={colega.id} eu={eu} colega={colega} colegas={colegas} onLida={removerPendente} compacto={compacto} leituraAtiva={leituraAtiva} pausado={pausado}
-      onVoltar={onSelecionar ? () => onSelecionar(null) : undefined} /> : (
+    {colega ? <div className={compacto && mostrarColegas ? 'hidden' : 'flex min-h-0 min-w-0 flex-1'}>
+      <ConversaInterna key={colega.id} eu={eu} colega={colega} colegas={colegas} onLida={removerPendente} compacto={compacto} leituraAtiva={leituraAtiva} pausado={pausado}
+        onVoltar={onSelecionar ? () => onSelecionar(null) : undefined} />
+    </div> : (
     <div className={compacto ? 'hidden' : 'hidden flex-1 flex-col items-center justify-center gap-3 text-muted md:flex'}>
         <MessageSquare size={32} aria-hidden="true" />
         <p className="text-sm">Selecione um colega para conversar.</p>
