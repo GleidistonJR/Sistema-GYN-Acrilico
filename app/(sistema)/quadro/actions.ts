@@ -376,6 +376,30 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             await registrar(`Adicionou ao checklist “${titulo}”.`);
             break;
           }
+          case 'ordenarChecklist': {
+            const item = identificador(form, 'item');
+            const referencia = identificador(form, 'referencia');
+            const lado = form.get('lado');
+            if (item === referencia || (lado !== 'antes' && lado !== 'depois')) throw new Error('Posição inválida.');
+            const itens = await tx.quadroChecklist.findMany({
+              where: { cartaoId: id, removidoEm: null },
+              orderBy: [{ posicao: { sort: 'asc', nulls: 'last' } }, { criadoEm: 'asc' }, { id: 'asc' }],
+              select: { id: true, titulo: true, posicao: true },
+            });
+            const origem = itens.findIndex(registro => registro.id === item);
+            if (origem < 0) throw new Error('Item indisponível.');
+            const [movido] = itens.splice(origem, 1);
+            const vizinho = itens.findIndex(registro => registro.id === referencia);
+            if (vizinho < 0) throw new Error('A posição mudou. Tente novamente.');
+            const destino = vizinho + Number(lado === 'depois');
+            if (destino === origem) break;
+            itens.splice(destino, 0, movido);
+            for (const [posicao, registro] of itens.entries()) {
+              if (registro.posicao !== posicao) await tx.quadroChecklist.update({ where: { id: registro.id }, data: { posicao } });
+            }
+            await registrar(`Reordenou “${movido.titulo}” no checklist.`);
+            break;
+          }
           case 'marcar':
           case 'removerItem': {
             const where = { cartaoId: id, id: identificador(form, 'item'), removidoEm: null };

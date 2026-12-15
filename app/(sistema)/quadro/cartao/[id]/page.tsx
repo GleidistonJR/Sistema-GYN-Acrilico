@@ -12,6 +12,7 @@ import AnexosCartao from '../../AnexosCartao';
 import ComentarCartao from '../../ComentarCartao';
 import ResponsaveisCartao from '../../ResponsaveisCartao';
 import ContatosPedido from '../../ContatosPedido';
+import OrdemChecklist from '../../OrdemChecklist';
 import EtiquetasCartao from '../../EtiquetasCartao';
 import { CriarEspelhoQuadro, LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro, SelecionarEntregaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
@@ -52,7 +53,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const [cartao, colunas, etiquetas] = await Promise.all([
     prisma.quadroCartao.findUnique({ where: { id }, include: {
       coluna: true, espelhos: { include: { coluna: true }, orderBy: { criadoEm: 'asc' } },
-      checklist: { where: { removidoEm: null }, orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }] },
+      checklist: { where: { removidoEm: null }, orderBy: [{ posicao: { sort: 'asc', nulls: 'last' } }, { criadoEm: 'asc' }, { id: 'asc' }] },
       comentarios: { where: mostrarAtividades ? undefined : { atividade: false },
         orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], skip: (pagina - 1) * 30, take: 31 },
       anexos: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }] },
@@ -126,9 +127,9 @@ export default async function CartaoQuadro({ params, searchParams }: {
             {!!cartao.checklist.length && <span className="text-sm text-muted">{concluidos} de {cartao.checklist.length}</span>}
           </header>
           {!!cartao.checklist.length && <progress aria-label="Progresso do checklist" className="h-2 w-full accent-teal-500" value={concluidos} max={cartao.checklist.length} />}
-          <ul className="divide-y divide-line">
-            {cartao.checklist.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              {somenteLeitura ? <MarcarItemQuadro titulo={item.titulo} grupo={item.grupoNome} concluido={item.concluido} somenteLeitura /> : <>
+          <OrdemChecklist cartao={id} somenteLeitura={somenteLeitura || Boolean(origem)} linhas={cartao.checklist.map(item => ({
+            id: item.id, titulo: item.titulo,
+            conteudo: somenteLeitura ? <MarcarItemQuadro titulo={item.titulo} grupo={item.grupoNome} concluido={item.concluido} somenteLeitura /> : <>
                 <FormularioQuadro key={String(item.concluido)} operacao="marcar" cartao={id} className="min-w-0 flex-1">
                   <input type="hidden" name="item" value={item.id} />
                   <input type="hidden" name="concluido" value={item.concluido ? '0' : '1'} />
@@ -138,9 +139,8 @@ export default async function CartaoQuadro({ params, searchParams }: {
                   <input type="hidden" name="item" value={item.id} />
                   <LixeiraQuadro rotulo={`Remover item ${item.titulo}`} />
                 </FormularioQuadro>
-              </>}
-            </li>)}
-          </ul>
+              </>,
+          }))} />
           {!somenteLeitura && <FormularioQuadro operacao="checklist" cartao={id} className="flex flex-wrap gap-2">
             <input name="item" aria-label="Novo item do checklist" placeholder="Novo item" required maxLength={200} className={`${campo} flex-[1_1_10rem]`} />
             <SalvarQuadro>Adicionar item</SalvarQuadro>

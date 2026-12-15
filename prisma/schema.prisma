@@ -83,6 +83,7 @@ model QuadroChecklist {
   cartaoId  String      @db.Uuid
   titulo    String
   concluido Boolean     @default(false)
+  posicao   Int?
   criadoEm  DateTime    @default(now())
   origemTrello String? @unique @db.VarChar(24)
   grupoTrello String? @db.VarChar(24)
