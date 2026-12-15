@@ -70,10 +70,12 @@ model QuadroComentario {
   autor    String      @db.VarChar(160)
   texto    String
   criadoEm DateTime    @default(now())
+  atividade Boolean    @default(false)
   origemTrello String? @unique @db.VarChar(24)
   cartao   QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
 
   @@index([cartaoId, criadoEm])
+  @@index([cartaoId, atividade, criadoEm])
 }
 
 model QuadroChecklist {

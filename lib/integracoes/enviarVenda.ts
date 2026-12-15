@@ -7,6 +7,7 @@ import type { DadosVenda } from './dadosVenda';
 import { pedidoDoCartao, telefonePedido } from './pedidosCliente.mjs';
 import { quadroLocalAtivo } from '@/lib/modoQuadro';
 import { chaveCartaoLocal } from '@/lib/chaveCartao';
+import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
 
 type ProdutoBling = { id: number; nome: string; codigo: string; unidade?: string };
 type Pedido = { id: number; numero: number; numeroLoja?: string; itens?: { codigo: string; descricao: string }[] };
@@ -84,11 +85,11 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
     const titulo = numeroConfirmado.toString() + ' - ' + venda.nome;
     const quadroCartaoId = await prisma.$transaction(async tx => {
       const coluna = await tx.quadroColuna.findFirst({
-        where: { arquivada: false, origemTrello: process.env.TRELLO_LISTA_PEDIDOS || '__' }, select: { id: true },
+          where: { arquivada: false, origemTrello: process.env.TRELLO_LISTA_PEDIDOS || '__' }, select: { id: true, nome: true },
       }) ?? await tx.quadroColuna.findFirst({ where: { arquivada: false },
-        orderBy: [{ posicao: 'asc' }, { id: 'asc' }], select: { id: true } });
-      const conta = await tx.user.findUnique({ where: { id: usuarioId },
-        select: { colaborador: { select: { inativadoEm: true } } } });
+          orderBy: [{ posicao: 'asc' }, { id: 'asc' }], select: { id: true, nome: true } });
+        const conta = await tx.user.findUniqueOrThrow({ where: { id: usuarioId },
+          select: { id: true, email: true, apelido: true, colaborador: { select: { nome: true, inativadoEm: true } } } });
       const existente = etapa === 'TRELLO_INCERTO' ? await tx.quadroCartao.findFirst({
         where: { origemTrello: { not: null }, descricao: { contains: marcador } },
         select: { id: true, atalhoTrello: true, criadoEm: true, titulo: true },
@@ -97,6 +98,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
       const cartao = existente ?? await tx.quadroCartao.upsert({
         where: { id: venda.id },
         create: { id: venda.id, colunaId: coluna!.id, titulo, descricao, responsavelVendaDefinido: true,
+            comentarios: { create: dadosAtividadeQuadro(conta, `Criou o cartão em “${coluna!.nome}” ao lançar a venda.`) },
           responsaveisSistema: conta?.colaborador?.inativadoEm === null ? [usuarioId] : [] },
         update: {}, select: { id: true, atalhoTrello: true, criadoEm: true, titulo: true },
       });

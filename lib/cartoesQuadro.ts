@@ -8,7 +8,7 @@ const resumo = {
   id: true, titulo: true, entregaEm: true, responsaveisSistema: true, responsavelIds: true, responsaveisTrello: true,
   coluna: { select: { nome: true } },
   etiquetas: { select: { id: true, nome: true, cor: true }, orderBy: { nome: 'asc' } },
-  _count: { select: { comentarios: true, anexos: true } },
+  _count: { select: { comentarios: { where: { atividade: false } }, anexos: true } },
 } as const;
 
 export type CartaoResumido = {

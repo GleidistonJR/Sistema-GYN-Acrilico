@@ -13,6 +13,7 @@ import { obterUsuarioSessao } from '@/lib/sessao';
 import { mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 import { abrirAnexoTrello, anexarAoCartaoTrello } from '@/lib/integracoes/trello';
 import { quadroTrelloAtivo, quadroTrelloLeitura } from '@/lib/integracoes/quadroTrello';
+import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
 
 function armazenamento() {
   const configurado = process.env.GYN_QUADRO_ANEXOS_DIR;
@@ -24,7 +25,7 @@ const erro = (mensagem: string, status: number) => Response.json({ erro: mensage
 
 export async function POST(request: Request) {
   const usuario = await obterUsuarioSessao();
-  if (!permite(PERFIS_QUADRO, usuario?.role) || !mesmaOrigem(request)) return erro('Acesso não autorizado.', 403);
+  if (!usuario || !permite(PERFIS_QUADRO, usuario.role) || !mesmaOrigem(request)) return erro('Acesso não autorizado.', 403);
   const tamanho = Number(request.headers.get('content-length'));
   if (!Number.isSafeInteger(tamanho) || tamanho <= 0 || tamanho > LIMITE_ANEXO_QUADRO + 64 * 1024) {
     return erro('Selecione um arquivo de até 10 MB.', 413);
@@ -55,7 +56,10 @@ export async function POST(request: Request) {
     await mkdir(pasta, { recursive: true, mode: 0o700 });
     const fluxo = Readable.fromWeb(arquivo.stream() as NodeReadableStream<Uint8Array>);
     await pipeline(fluxo, createWriteStream(caminho, { flags: 'wx', mode: 0o600 }));
-    await prisma.quadroAnexo.create({ data: { id, cartaoId, nome, mime, bytes: arquivo.size, arquivoLocal: true } });
+    await prisma.$transaction([
+      prisma.quadroAnexo.create({ data: { id, cartaoId, nome, mime, bytes: arquivo.size, arquivoLocal: true } }),
+      prisma.quadroComentario.create({ data: { cartaoId, ...dadosAtividadeQuadro(usuario, `Anexou “${nome}”.`) } }),
+    ]);
     return Response.json({ id }, { status: 201, headers: privado });
   } catch {
     await unlink(caminho).catch(() => {});

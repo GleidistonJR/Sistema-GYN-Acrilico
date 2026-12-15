@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CalendarDays, CheckSquare, MessageSquare, Paperclip } from 'lucide-react';
+import { CalendarDays, CheckSquare, History, MessageSquare, Paperclip } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_ATENDIMENTO, PERFIS_QUADRO, permite } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
@@ -8,6 +8,7 @@ import { dataEntregaQuadro, idQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { FormularioQuadro, SalvarQuadro } from '../../FormularioQuadro';
 import EnviarAnexo from '../../EnviarAnexo';
 import AnexosCartao from '../../AnexosCartao';
+import ComentarCartao from '../../ComentarCartao';
 import ResponsaveisCartao from '../../ResponsaveisCartao';
 import EtiquetasCartao from '../../EtiquetasCartao';
 import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro } from '../../ControlesCartao';
@@ -22,7 +23,7 @@ const secao = 'min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
 export default async function CartaoQuadro({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ comentarios?: string; modal?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ comentarios?: string; modal?: string; atividades?: string }>;
 }) {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
   const { id } = await params;
@@ -30,6 +31,14 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const consulta = await searchParams;
   const busca = consulta.comentarios;
   const incorporado = consulta.modal === '1';
+  const mostrarAtividades = consulta.atividades === '1';
+  const comentariosHref = (pagina: number, atividades: boolean) => {
+    const filtros = new URLSearchParams();
+    if (incorporado) filtros.set('modal', '1');
+    if (pagina > 1) filtros.set('comentarios', String(pagina));
+    if (atividades) filtros.set('atividades', '1');
+    return `/quadro/cartao/${id}${filtros.size ? '?' + filtros : ''}`;
+  };
   const origem = quadroTrelloAtivo() ? (await prisma.quadroCartao.findUnique({ where: { id }, select: { origemTrello: true } }))?.origemTrello : null;
   const falhaTrello = origem ? await atualizarDetalhesQuadroTrello(origem).then(() => false, () => true) : false;
   const pagina = typeof busca === 'string' && /^\d{1,4}$/.test(busca) ? Math.max(1, Number(busca)) : 1;
@@ -37,7 +46,8 @@ export default async function CartaoQuadro({ params, searchParams }: {
     prisma.quadroCartao.findUnique({ where: { id }, include: {
       coluna: true, espelhos: { include: { coluna: true }, orderBy: { criadoEm: 'asc' } },
       checklist: { where: { removidoEm: null }, orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }] },
-      comentarios: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], skip: (pagina - 1) * 30, take: 31 },
+      comentarios: { where: mostrarAtividades ? undefined : { atividade: false },
+        orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], skip: (pagina - 1) * 30, take: 31 },
       anexos: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }] },
       etiquetas: { orderBy: { nome: 'asc' } },
     } }),
@@ -81,6 +91,18 @@ export default async function CartaoQuadro({ params, searchParams }: {
 
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="space-y-5">
+        <div className="grid items-start gap-3 sm:grid-cols-2">
+          <ResponsaveisCartao cartao={id} selecionados={responsaveis} disponiveis={disponiveis} somenteLeitura={!membrosEditaveis} />
+          <section className={secao}>
+            <h2 className="flex items-center gap-2 font-bold"><CalendarDays size={18} aria-hidden="true" /> Data de entrega</h2>
+            {somenteLeitura ? <p className="text-sm text-muted">{cartao.entregaEm ? rotuloEntregaQuadro.format(cartao.entregaEm) : 'Sem data definida'}</p>
+              : <FormularioQuadro key={cartao.entregaEm?.toISOString() ?? ''} operacao="entrega" cartao={id} className="flex flex-wrap items-center gap-2">
+                <input type="date" name="entrega" aria-label="Data de entrega" className={`${campo} min-w-0 flex-1`}
+                  defaultValue={cartao.entregaEm ? dataEntregaQuadro.format(cartao.entregaEm) : ''} />
+                <SalvarQuadro>Salvar data</SalvarQuadro>
+              </FormularioQuadro>}
+          </section>
+        </div>
         <section className={secao}>
           <h2 className="font-bold">Descrição</h2>
           <DescricaoCartao somenteLeitura={somenteLeitura} className={`${campo} resize-y`} />
@@ -122,16 +144,6 @@ export default async function CartaoQuadro({ params, searchParams }: {
       </div>
 
       <aside className="space-y-5">
-        <ResponsaveisCartao cartao={id} selecionados={responsaveis} disponiveis={disponiveis} somenteLeitura={!membrosEditaveis} />
-        <section className={secao}>
-          <h2 className="flex items-center gap-2 font-bold"><CalendarDays size={18} aria-hidden="true" /> Data de entrega</h2>
-          {somenteLeitura ? <p className="text-sm text-muted">{cartao.entregaEm ? rotuloEntregaQuadro.format(cartao.entregaEm) : 'Sem data definida'}</p>
-            : <FormularioQuadro key={cartao.entregaEm?.toISOString() ?? ''} operacao="entrega" cartao={id} className="flex flex-wrap items-center gap-2">
-              <input type="date" name="entrega" aria-label="Data de entrega" className={`${campo} w-auto max-w-full`}
-                defaultValue={cartao.entregaEm ? dataEntregaQuadro.format(cartao.entregaEm) : ''} />
-              <SalvarQuadro>Salvar data</SalvarQuadro>
-            </FormularioQuadro>}
-        </section>
         <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} />
         <section className={secao}>
           <h2 className="font-bold">Colunas e espelhos</h2>
@@ -158,24 +170,31 @@ export default async function CartaoQuadro({ params, searchParams }: {
         </section>
 
         <section className={secao}>
-          <h2 className="flex items-center gap-2 font-bold"><MessageSquare size={17} aria-hidden="true" /> Comentários</h2>
-          {!somenteLeitura && <FormularioQuadro operacao="comentar" cartao={id} className="space-y-2">
-            <textarea name="comentário" aria-label="Novo comentário" placeholder="Escrever comentário" rows={3} required maxLength={4000} className={campo} />
-            <SalvarQuadro destaque>Comentar</SalvarQuadro>
-          </FormularioQuadro>}
-          {!cartao.comentarios.length && <p className="text-sm text-muted">Sem comentários.</p>}
+          <header className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><MessageSquare size={17} aria-hidden="true" /> Comentários</h2>
+            <Link href={comentariosHref(1, !mostrarAtividades)} prefetch={false} scroll={false}
+              aria-label={mostrarAtividades ? 'Ocultar logs' : 'Ver logs'} title={mostrarAtividades ? 'Ocultar logs' : 'Ver logs'}
+              className={`grid size-8 place-items-center rounded-md border border-line hover:bg-surface-muted ${mostrarAtividades ? 'bg-info-soft text-info-ink' : 'text-muted'}`}>
+              <History size={17} aria-hidden="true" />
+            </Link>
+          </header>
+          {!somenteLeitura && <ComentarCartao cartao={id} />}
+          {!cartao.comentarios.length && <p className="text-sm text-muted">{mostrarAtividades ? 'Sem comentários ou atividades.' : 'Sem comentários.'}</p>}
           <ul className="divide-y divide-line">
             {cartao.comentarios.slice(0, 30).map(comentario => <li key={comentario.id} className="space-y-1 py-3 text-sm">
               <div className="flex flex-wrap items-baseline justify-between gap-1.5">
-                <strong>{comentario.autor}</strong>
+                <strong className="inline-flex items-center gap-1.5">
+                  {comentario.atividade && <><History size={13} aria-hidden="true" className="text-info-ink" /><span className="sr-only">Atividade </span></>}
+                  {comentario.autor}
+                </strong>
                 <time dateTime={comentario.criadoEm.toISOString()} className="text-xs text-muted">{data.format(comentario.criadoEm)}</time>
               </div>
-              <p className="whitespace-pre-wrap break-words">{comentario.texto}</p>
+              <p className={`whitespace-pre-wrap break-words ${comentario.atividade ? 'text-muted' : ''}`}>{comentario.texto}</p>
             </li>)}
           </ul>
           {(pagina > 1 || cartao.comentarios.length > 30) && <nav aria-label="Páginas dos comentários" className="flex flex-wrap gap-3 text-sm text-info-ink">
-            {pagina > 1 && <Link href={`?comentarios=${pagina - 1}${incorporado ? '&modal=1' : ''}`}>Mais recentes</Link>}
-            {cartao.comentarios.length > 30 && <Link href={`?comentarios=${pagina + 1}${incorporado ? '&modal=1' : ''}`}>Mais antigos</Link>}
+            {pagina > 1 && <Link href={comentariosHref(pagina - 1, mostrarAtividades)}>Mais recentes</Link>}
+            {cartao.comentarios.length > 30 && <Link href={comentariosHref(pagina + 1, mostrarAtividades)}>Mais antigos</Link>}
           </nav>}
         </section>
       </aside>
