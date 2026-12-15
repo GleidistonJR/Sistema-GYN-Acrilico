@@ -13,7 +13,7 @@ import ComentarCartao from '../../ComentarCartao';
 import ResponsaveisCartao from '../../ResponsaveisCartao';
 import ContatosPedido from '../../ContatosPedido';
 import EtiquetasCartao from '../../EtiquetasCartao';
-import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro, SelecionarEntregaQuadro } from '../../ControlesCartao';
+import { CriarEspelhoQuadro, LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro, SelecionarEntregaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
 import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
@@ -107,7 +107,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
       <div className="min-w-0 space-y-5">
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <ResponsaveisCartao cartao={id} selecionados={responsaveis} disponiveis={disponiveis} somenteLeitura={!membrosEditaveis} />
-          <section className={secao}>
+          <section className={`${secao} lg:min-h-36`}>
             <h2 className="flex items-center gap-2 font-bold"><CalendarDays size={18} aria-hidden="true" /> Data de entrega</h2>
             {somenteLeitura ? <p className="text-sm text-muted">{cartao.entregaEm ? rotuloEntregaQuadro.format(cartao.entregaEm) : 'Sem data definida'}</p>
               : <FormularioQuadro key={cartao.entregaEm?.toISOString() ?? ''} operacao="entrega" cartao={id}>
@@ -157,7 +157,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
 
       <aside className="min-w-0 space-y-5">
         {podeGerenciarContatos && <ContatosPedido cartao={id} contatos={contatos} />}
-        <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} />
+        <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} podeEditar={!origem} />
         <section className={secao}>
           <h2 className="font-bold">Colunas e espelhos</h2>
           {!somenteLeitura && destinos.length > 0 ? <FormularioQuadro key={cartao.colunaId} operacao="mover" cartao={id}>
@@ -173,12 +173,8 @@ export default async function CartaoQuadro({ params, searchParams }: {
             </li>)}
           </ul>}
           {origem && cartao.atalhoTrello && !somenteLeitura && <a href={`https://trello.com/c/${encodeURIComponent(cartao.atalhoTrello)}`} target="_blank" rel="noreferrer" className="inline-block text-sm font-semibold text-info-ink hover:underline">Criar espelho no Trello</a>}
-          {!origem && !somenteLeitura && espelhavel.length > 0 && <FormularioQuadro operacao="espelhar" cartao={id} className="flex flex-wrap gap-2 border-t border-line pt-3">
-            <select name="coluna" required defaultValue="" aria-label="Coluna do novo espelho" className={`${campo} flex-[1_1_10rem]`}>
-              <option value="" disabled>Coluna do novo espelho</option>
-              {espelhavel.map(coluna => <option key={coluna.id} value={coluna.id}>{coluna.nome}</option>)}
-            </select>
-            <SalvarQuadro>Criar espelho</SalvarQuadro>
+          {!origem && !somenteLeitura && espelhavel.length > 0 && <FormularioQuadro operacao="espelhar" cartao={id} className="border-t border-line pt-3">
+            <CriarEspelhoQuadro opcoes={espelhavel} />
           </FormularioQuadro>}
         </section>
 

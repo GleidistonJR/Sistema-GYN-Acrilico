@@ -30,16 +30,28 @@ export function situacaoDataEntregaQuadro(entrega: Date, hoje: string, colunaOri
 }
 
 export const coresEtiquetasQuadro = {
-  blue: { nome: 'Azul', classe: 'bg-info-soft text-info-ink' },
-  green: { nome: 'Verde', classe: 'bg-success-soft text-success-ink' },
-  yellow: { nome: 'Amarelo', classe: 'bg-warning-soft text-warning-ink' },
-  red: { nome: 'Vermelho', classe: 'bg-danger-soft text-danger-ink' },
-  purple: { nome: 'Roxo', classe: 'bg-violet-soft text-violet-ink' },
-  gray: { nome: 'Cinza', classe: 'bg-surface-muted text-secondary' },
+  blue: { nome: 'Azul', classe: 'bg-info-soft text-info-ink', hex: '#3b82f6' },
+  green: { nome: 'Verde', classe: 'bg-success-soft text-success-ink', hex: '#22c55e' },
+  yellow: { nome: 'Amarelo', classe: 'bg-warning-soft text-warning-ink', hex: '#eab308' },
+  red: { nome: 'Vermelho', classe: 'bg-danger-soft text-danger-ink', hex: '#ef4444' },
+  purple: { nome: 'Roxo', classe: 'bg-violet-soft text-violet-ink', hex: '#a855f7' },
+  gray: { nome: 'Cinza', classe: 'bg-surface-muted text-secondary', hex: '#64748b' },
 } as const;
 
+export const corHexEtiquetaQuadro = /^#[\da-f]{6}$/i;
+
 export function corEtiquetaQuadro(cor: string) {
-  return Object.hasOwn(coresEtiquetasQuadro, cor) ? coresEtiquetasQuadro[cor as keyof typeof coresEtiquetasQuadro] : coresEtiquetasQuadro.gray;
+  if (corHexEtiquetaQuadro.test(cor)) {
+    const [r, g, b] = [1, 3, 5].map(inicio => {
+      const canal = parseInt(cor.slice(inicio, inicio + 2), 16) / 255;
+      return canal <= 0.04045 ? canal / 12.92 : Math.pow((canal + 0.055) / 1.055, 2.4);
+    });
+    const luminancia = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return { hex: cor, classe: '', estilo: { backgroundColor: cor, color: luminancia > 0.179 ? '#000' : '#fff' } };
+  }
+  const existente = Object.hasOwn(coresEtiquetasQuadro, cor)
+    ? coresEtiquetasQuadro[cor as keyof typeof coresEtiquetasQuadro] : coresEtiquetasQuadro.gray;
+  return { ...existente, estilo: undefined };
 }
 
 export function idQuadro(valor: unknown): valor is string {

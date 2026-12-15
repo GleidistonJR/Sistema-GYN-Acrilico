@@ -2,7 +2,7 @@
 
 import { useFormStatus } from 'react-dom';
 import { Check, LoaderCircle, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { dataEntregaQuadro } from '@/lib/quadro';
 import BuscaOpcoesQuadro from './BuscaOpcoesQuadro';
 
@@ -33,7 +33,7 @@ export function SelecionarEntregaQuadro({ atual, campo }: { atual: string; campo
 
   return <fieldset disabled={pending} aria-busy={pending} className="min-w-0 space-y-2">
     <input type="hidden" name="entrega" defaultValue={atual} ref={entrada} />
-    <div className="flex flex-wrap items-end gap-2">
+    <div className="flex flex-wrap items-end gap-2 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <input type="date" aria-label="Data de entrega" max="9999-12-31" className={`${campo} flex-[2_1_9rem]`}
         defaultValue={atual} onChange={evento => {
           if (evento.currentTarget.validity.valid) salvar(evento.currentTarget.value);
@@ -107,5 +107,38 @@ export function SelecionarColunaQuadro({ atual, opcoes }: {
         </button>) : <p className="px-2 py-1 text-sm text-muted">Nenhuma coluna encontrada.</p>;
       }}
     </BuscaOpcoesQuadro>
+  </div>;
+}
+
+export function CriarEspelhoQuadro({ opcoes }: { opcoes: { id: string; nome: string }[] }) {
+  const { pending } = useFormStatus();
+  const [aberto, setAberto] = useState(false);
+  const destino = useRef<HTMLInputElement>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+  const painel = useId();
+
+  return <div className="space-y-2">
+    <input ref={destino} type="hidden" name="coluna" />
+    <button ref={botao} type="button" disabled={pending} aria-expanded={aberto} aria-controls={aberto ? painel : undefined}
+      onClick={() => setAberto(atual => !atual)}
+      className="min-h-9 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-semibold text-secondary hover:bg-surface-muted disabled:opacity-60">
+      {pending ? 'Criando espelho…' : 'Criar espelho'}
+    </button>
+    {aberto && <div id={painel}>
+      <BuscaOpcoesQuadro rotulo="Coluna do novo espelho" autoFocus>
+        {corresponde => {
+          const resultados = opcoes.filter(coluna => corresponde(coluna.nome));
+          return resultados.length ? resultados.map(coluna => <button key={coluna.id} type="button"
+            className="block w-full rounded-md px-2 py-2 text-left text-sm hover:bg-surface-muted"
+            onClick={() => {
+              if (!destino.current) return;
+              destino.current.value = coluna.id;
+              destino.current.form?.requestSubmit();
+              setAberto(false);
+              botao.current?.focus();
+            }}>{coluna.nome}</button>) : <p className="px-2 py-1 text-sm text-muted">Nenhuma coluna encontrada.</p>;
+        }}
+      </BuscaOpcoesQuadro>
+    </div>}
   </div>;
 }

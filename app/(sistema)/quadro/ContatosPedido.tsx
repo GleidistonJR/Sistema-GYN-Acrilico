@@ -62,7 +62,7 @@ export default function ContatosPedido({ cartao, contatos }: { cartao: string; c
     });
   }
 
-  return <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
+  return <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5 lg:min-h-36">
     <header className="flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 font-bold"><Users size={18} aria-hidden="true" /> Contatos do pedido</h2>
       <button type="button" aria-label={modo ? 'Fechar gerenciamento de contatos' : 'Adicionar contato ao pedido'}

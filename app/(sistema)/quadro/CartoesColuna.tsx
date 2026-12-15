@@ -83,7 +83,10 @@ export default function CartoesColuna({ coluna, nome, inicial, hoje }: { coluna:
                   </span>}
                 </div>}
                 {!!cartao.etiquetas.length && <ul aria-label="Etiquetas" className="mt-2 flex flex-wrap gap-1">
-                  {cartao.etiquetas.map(etiqueta => <li key={etiqueta.id} className={`rounded px-1.5 py-0.5 text-xs ${corEtiquetaQuadro(etiqueta.cor).classe}`}>{etiqueta.nome}</li>)}
+                  {cartao.etiquetas.map(etiqueta => {
+                    const cor = corEtiquetaQuadro(etiqueta.cor);
+                    return <li key={etiqueta.id} style={cor.estilo} className={`rounded px-1.5 py-0.5 text-xs ${cor.classe}`}>{etiqueta.nome}</li>;
+                  })}
                 </ul>}
                 {cartao.espelho && <p className="mt-1 flex items-center gap-1 text-xs text-info-ink">
                   <ArrowLeftRight size={13} aria-hidden="true" /> Original em {cartao.coluna.nome}

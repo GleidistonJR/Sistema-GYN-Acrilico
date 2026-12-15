@@ -29,7 +29,7 @@ export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, 
     });
   }
 
-  return <section className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5" aria-busy={pendente}>
+  return <section className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5 lg:min-h-36" aria-busy={pendente}>
     <div className="flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 font-bold"><UserRound size={17} aria-hidden="true" /> Responsáveis</h2>
       {!somenteLeitura && <details ref={menu} className="relative"

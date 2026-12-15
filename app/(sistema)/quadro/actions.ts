@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
-import { coresEtiquetasQuadro, idQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { corHexEtiquetaQuadro, coresEtiquetasQuadro, idQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCartaoNoQuadroTrello, listarMembrosQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro } from '@/lib/vendedoresQuadro';
 import { chaveCartaoLocal } from '@/lib/chaveCartao';
@@ -342,12 +342,32 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
           }
           case 'criarEtiqueta': {
             const nome = campo(form, 'nome', 80);
-            const cor = campo(form, 'cor', 16);
-            if (!Object.hasOwn(coresEtiquetasQuadro, cor)) throw new Error('Selecione uma cor válida.');
+            const cor = campo(form, 'cor', 16).toLowerCase();
+            if (!corHexEtiquetaQuadro.test(cor) && !Object.hasOwn(coresEtiquetasQuadro, cor)) throw new Error('Informe uma cor hexadecimal válida.');
             const chave = nome.toLocaleLowerCase('pt-BR').slice(0, 80);
             const etiqueta = await tx.quadroEtiqueta.upsert({ where: { chave }, update: {}, create: { chave, nome, cor } });
             await tx.quadroCartao.update({ where: { id }, data: { etiquetas: { connect: { id: etiqueta.id } } } });
             await registrar(`Aplicou a etiqueta “${etiqueta.nome}”.`);
+            break;
+          }
+          case 'editarEtiqueta': {
+            const etiqueta = identificador(form, 'etiqueta');
+            const nome = campo(form, 'nome', 80);
+            const cor = campo(form, 'cor', 16).toLowerCase();
+            if (!corHexEtiquetaQuadro.test(cor) && !Object.hasOwn(coresEtiquetasQuadro, cor)) throw new Error('Informe uma cor hexadecimal válida.');
+            const anterior = await tx.quadroEtiqueta.findUnique({ where: { id: etiqueta }, select: { nome: true, cor: true } });
+            if (!anterior) throw new Error('Etiqueta indisponível.');
+            if (anterior.nome !== form.get('nomeAnterior') || anterior.cor !== form.get('corAnterior')) {
+              throw new Error('Esta etiqueta foi alterada em outra sessão. Reabra a edição para atualizar.');
+            }
+            if (anterior.nome === nome && anterior.cor === cor) break;
+            const chave = nome.toLocaleLowerCase('pt-BR');
+            const renomeada = chave !== anterior.nome.toLocaleLowerCase('pt-BR');
+            if (renomeada && await tx.quadroEtiqueta.findFirst({
+              where: { id: { not: etiqueta }, nome: { equals: nome, mode: 'insensitive' } }, select: { id: true },
+            })) throw new Error('Já existe uma etiqueta com esse nome.');
+            await tx.quadroEtiqueta.update({ where: { id: etiqueta }, data: { nome, cor, ...(renomeada ? { chave } : {}) } });
+            await registrar(anterior.nome === nome ? `Mudou a cor da etiqueta “${nome}”.` : `Editou a etiqueta “${anterior.nome}” para “${nome}”.`);
             break;
           }
           case 'checklist': {
@@ -383,11 +403,15 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     }
   } catch (erro) {
+    if (operacao === 'editarEtiqueta' && erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === 'P2002') {
+      return { erro: 'Já existe uma etiqueta com esse nome.' };
+    }
     if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === 'P2034') return { erro: 'O cartão mudou. Atualize e tente novamente.' };
     return { erro: erro instanceof Error && erro.constructor === Error ? erro.message : 'Não foi possível salvar a alteração.' };
   }
   revalidatePath('/quadro');
   if (cartaoId) revalidatePath(`/quadro/cartao/${cartaoId}`);
+  if (operacao === 'editarEtiqueta') revalidatePath('/quadro/cartao/[id]', 'page');
   return abrir ? { cartaoCriado: cartaoId } : {};
 }
 

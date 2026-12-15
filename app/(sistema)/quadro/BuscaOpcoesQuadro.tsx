@@ -5,8 +5,8 @@ import { Search } from 'lucide-react';
 
 const normalizar = (valor: string) => valor.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR').trim();
 
-export default function BuscaOpcoesQuadro({ rotulo, resumo, desativado, children }: {
-  rotulo: string; resumo?: string; desativado?: boolean;
+export default function BuscaOpcoesQuadro({ rotulo, resumo, desativado, autoFocus, children }: {
+  rotulo: string; resumo?: string; desativado?: boolean; autoFocus?: boolean;
   children: (corresponde: (nome: string) => boolean, fechar: () => void) => ReactNode;
 }) {
   const [aberta, setAberta] = useState(false);
@@ -41,7 +41,7 @@ export default function BuscaOpcoesQuadro({ rotulo, resumo, desativado, children
     }}>
     <div className="relative">
       <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-      <input ref={entrada} type="search" aria-label={rotulo} aria-controls={mostrar ? id : undefined}
+      <input ref={entrada} type="search" autoFocus={autoFocus} aria-label={rotulo} aria-controls={mostrar ? id : undefined}
         disabled={desativado} value={mostrar ? busca : resumo ?? ''} placeholder={rotulo}
         onFocus={() => setAberta(true)} onClick={() => setAberta(true)}
         onChange={evento => { setBusca(evento.target.value); setAberta(true); }}
