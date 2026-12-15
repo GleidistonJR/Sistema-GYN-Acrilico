@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { arquivarEspelhoTrello, configuracaoTrello, dadosEditorTrello, quadroTrello, trello } from './trello';
 import { coresEtiquetasQuadro, type ResponsavelQuadro } from '@/lib/quadro';
 import { indexarTelefonesLocais, pedidoDoCartao } from '@/lib/integracoes/pedidosCliente.mjs';
+import { quadroLocalAtivo } from '@/lib/modoQuadro';
 
 const idValido = (id: unknown): id is string => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);
 const camposCartao = 'id,idBoard,idList,name,desc,closed,labels,mirrorSourceId,shortLink,dateLastActivity,due,idMembers';
@@ -20,12 +21,16 @@ const dataCartao = (id: string) => new Date(parseInt(id.slice(0, 8), 16) * 1000)
 const chaveEtiqueta = (nome: string) => nome.trim().toLocaleLowerCase('pt-BR').slice(0, 80);
 
 export function quadroTrelloAtivo() {
+  return quadroTrelloLeitura() && !quadroLocalAtivo();
+}
+
+export function quadroTrelloLeitura() {
   return process.env.GYN_QUADRO_TRELLO_ATIVO === '1';
 }
 
 function configQuadro() {
   const config = configuracaoTrello();
-  if (!quadroTrelloAtivo() || !config) throw new Error('Integração do quadro com o Trello indisponível.');
+  if (!quadroTrelloLeitura() || !config) throw new Error('Integração do quadro com o Trello indisponível.');
   return config;
 }
 

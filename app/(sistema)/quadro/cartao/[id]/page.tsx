@@ -14,6 +14,7 @@ import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro } from '../../C
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
 import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
+import { quadroLocalAtivo } from '@/lib/modoQuadro';
 import { ArquivarCartao, ContatosCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
 
 const campo = 'w-full rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
@@ -35,7 +36,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const [cartao, colunas, etiquetas] = await Promise.all([
     prisma.quadroCartao.findUnique({ where: { id }, include: {
       coluna: true, espelhos: { include: { coluna: true }, orderBy: { criadoEm: 'asc' } },
-      checklist: { orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }] },
+      checklist: { where: { removidoEm: null }, orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }] },
       comentarios: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], skip: (pagina - 1) * 30, take: 31 },
       anexos: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }] },
       etiquetas: { orderBy: { nome: 'asc' } },
@@ -46,7 +47,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
   if (!cartao) notFound();
   const arquivado = Boolean(cartao.arquivadoEm);
   const somenteLeitura = arquivado || falhaTrello;
-  const membrosEditaveis = !somenteLeitura && (!cartao.origemTrello || Boolean(origem));
+  const membrosEditaveis = !somenteLeitura && (quadroLocalAtivo() || !cartao.origemTrello || Boolean(origem));
   const [vendedores, locais, contatos] = await Promise.all([
     membrosEditaveis ? listarVendedoresQuadro() : [],
     responsaveisSistemaQuadro(cartao.responsaveisSistema),
@@ -63,6 +64,8 @@ export default async function CartaoQuadro({ params, searchParams }: {
   <article data-quadro-incorporado={incorporado || undefined} className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8">
     {!incorporado && <VoltarAoQuadro href="/quadro" />}
     {falhaTrello && <p role="status" className="text-sm text-danger-ink">Trello indisponível. Atualize para voltar a editar.</p>}
+    {quadroLocalAtivo() && cartao.origemTrello && !cartao.detalhesImportadosEm
+      && <p role="status" className="text-sm text-muted">Os detalhes históricos deste cartão ainda estão sendo importados.</p>}
     <header className="flex items-start justify-between gap-3 border-b border-line pb-4">
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-sm font-medium text-muted">{arquivado ? 'Arquivado · ' : ''}{cartao.coluna.nome}</p>
@@ -91,11 +94,11 @@ export default async function CartaoQuadro({ params, searchParams }: {
           {!!cartao.checklist.length && <progress aria-label="Progresso do checklist" className="h-2 w-full accent-teal-500" value={concluidos} max={cartao.checklist.length} />}
           <ul className="divide-y divide-line">
             {cartao.checklist.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              {somenteLeitura ? <MarcarItemQuadro titulo={item.titulo} concluido={item.concluido} somenteLeitura /> : <>
+              {somenteLeitura ? <MarcarItemQuadro titulo={item.titulo} grupo={item.grupoNome} concluido={item.concluido} somenteLeitura /> : <>
                 <FormularioQuadro key={String(item.concluido)} operacao="marcar" cartao={id} className="min-w-0 flex-1">
                   <input type="hidden" name="item" value={item.id} />
                   <input type="hidden" name="concluido" value={item.concluido ? '0' : '1'} />
-                  <MarcarItemQuadro titulo={item.titulo} concluido={item.concluido} />
+                  <MarcarItemQuadro titulo={item.titulo} grupo={item.grupoNome} concluido={item.concluido} />
                 </FormularioQuadro>
                 <FormularioQuadro operacao="removerItem" cartao={id}>
                   <input type="hidden" name="item" value={item.id} />

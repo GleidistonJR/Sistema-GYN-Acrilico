@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { bling, ErroPlataforma, tokenBling } from './bling';
 import { dadosPedidoDoCartao, indexarTelefonesLocais, numeroPedido, pedidoDoCartao, telefonePedido } from './pedidosCliente.mjs';
 import { lotesPedidosTrello } from './trello';
+import { quadroLocalAtivo } from '@/lib/modoQuadro';
 
 type Venda = { id: number; numero: number; data: string; contato?: { id: number; nome: string } };
 type Contato = { nome: string; telefone?: string; celular?: string };
@@ -116,7 +117,8 @@ async function sincronizarBling(historico: boolean, telefones: Set<string>) {
 export async function sincronizarPedidos(historico: boolean) {
   const contatos = await prisma.cliente.findMany({ where: { telefone: { not: null } }, select: { id: true, telefone: true } });
   const telefones = new Set(contatos.map(c => telefonePedido(c.telefone)).filter((n): n is string => Boolean(n)));
-  const trello = await sincronizarTrello(historico, contatos).catch((erro: unknown) => ({ erro: String(erro) }));
+  const trello = quadroLocalAtivo() ? { novos: 0, corrigidos: 0 }
+    : await sincronizarTrello(historico, contatos).catch((erro: unknown) => ({ erro: String(erro) }));
   const bling = await sincronizarBling(historico, telefones).catch((erro: unknown) => ({ erro: String(erro) }));
   return { trello, bling };
 }

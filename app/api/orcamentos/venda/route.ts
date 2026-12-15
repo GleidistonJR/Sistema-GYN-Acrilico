@@ -8,6 +8,7 @@ import { validarVenda } from '@/lib/integracoes/dadosVenda';
 import { enviarVenda, retomarVenda } from '@/lib/integracoes/enviarVenda';
 import { after } from 'next/server';
 import { quadroTrelloAtivo, registrarVendaNoQuadroTrello } from '@/lib/integracoes/quadroTrello';
+import { quadroLocalAtivo } from '@/lib/modoQuadro';
 
 export const maxDuration = 90;
 const json = (dados: object, status = 200) => Response.json(dados, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -24,7 +25,9 @@ function atualizarQuadro(trelloUrl: string | null | undefined) {
 export async function GET(request: Request) {
   const usuario = await obterUsuarioSessao();
   if (!usuario || !permite(PERFIS_COMERCIAIS, usuario.role)) return json({ erro: 'Acesso não autorizado.' }, 403);
-  if (!configuracaoBling() || !configuracaoTrello()) return json({ erro: 'Peça a um administrador para configurar Bling e Trello.' }, 503);
+  if (!configuracaoBling() || (!quadroLocalAtivo() && !configuracaoTrello())) {
+    return json({ erro: 'Peça a um administrador para configurar a integração de vendas.' }, 503);
+  }
   const parametros = new URL(request.url).searchParams;
   const cliente = parametros.get('cliente')?.trim();
   if (cliente !== undefined) {

@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { coresEtiquetasQuadro, idQuadro, ordemColunaQuadro } from '@/lib/quadro';
 import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCartaoNoQuadroTrello, listarMembrosQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro } from '@/lib/vendedoresQuadro';
+import { chaveCartaoLocal } from '@/lib/chaveCartao';
 
 function campo(form: FormData, chave: string, limite: number, opcional = false) {
   const bruto = form.get(chave);
@@ -96,8 +97,14 @@ export async function alterarResponsavelQuadro(id: string, membro: string, adici
         WHERE id = ${id}::uuid AND "arquivadoEm" IS NULL
       `;
     } else {
-      if (adicionar || !origem || !cartao.responsavelIds.includes(membro)) return { erro: 'Responsável indisponível.' };
-      await alterarResponsavelQuadroTrello(origem, membro, false);
+      if (adicionar || !cartao.responsavelIds.includes(membro)) return { erro: 'Responsável indisponível.' };
+      if (origem) await alterarResponsavelQuadroTrello(origem, membro, false);
+      else await prisma.$executeRaw`
+        UPDATE "QuadroCartao" q SET "responsavelIds" = array_remove(q."responsavelIds", ${membro}),
+          "responsaveisTrello" = ARRAY(SELECT nome FROM unnest(q."responsaveisTrello") WITH ORDINALITY n(nome, pos)
+            WHERE q."responsavelIds"[pos::int] IS DISTINCT FROM ${membro} ORDER BY pos)
+        WHERE q.id = ${id}::uuid AND "arquivadoEm" IS NULL
+      `;
     }
     revalidatePath('/quadro');
     revalidatePath(`/quadro/cartao/${id}`);
@@ -116,13 +123,19 @@ export async function salvarTextoCartao(id: string, tipo: 'titulo' | 'descricao'
   const limite = tipo === 'titulo' ? 160 : 16000;
   if (texto.length > limite || anterior.length > limite || (tipo === 'titulo' && !texto)) return { erro: 'Confira o texto do cartão.' };
   try {
-    const cartao = await prisma.quadroCartao.findUnique({ where: { id }, select: { arquivadoEm: true, origemTrello: true } });
+    const cartao = await prisma.quadroCartao.findUnique({ where: { id }, select: { arquivadoEm: true, origemTrello: true, atalhoTrello: true } });
     if (!cartao || cartao.arquivadoEm) return { erro: 'Cartão indisponível para edição.' };
     let confirmado = texto;
     if (cartao.origemTrello && quadroTrelloAtivo()) confirmado = await salvarTextoTrello(cartao.origemTrello, tipo, anterior, texto);
     else {
-      const registro = await prisma.quadroCartao.updateMany({
-        where: { id, arquivadoEm: null, [tipo]: anterior }, data: { [tipo]: texto },
+      const registro = await prisma.$transaction(async tx => {
+        const alterado = await tx.quadroCartao.updateMany({
+          where: { id, arquivadoEm: null, [tipo]: anterior }, data: { [tipo]: texto },
+        });
+        if (alterado.count && tipo === 'titulo') await tx.pedidoCliente.updateMany({
+          where: { cartao: cartao.atalhoTrello ?? chaveCartaoLocal(id) }, data: { titulo: texto },
+        });
+        return alterado;
       });
       if (!registro.count) return { erro: 'O texto mudou. Atualize o cartão antes de salvar.' };
     }
@@ -262,10 +275,10 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             break;
           case 'marcar':
           case 'removerItem': {
-            const where = { cartaoId: id, id: identificador(form, 'item') };
+            const where = { cartaoId: id, id: identificador(form, 'item'), removidoEm: null };
             const resultado = operacao === 'marcar'
               ? await tx.quadroChecklist.updateMany({ where, data: { concluido: form.get('concluido') === '1' } })
-              : await tx.quadroChecklist.deleteMany({ where });
+              : await tx.quadroChecklist.updateMany({ where, data: { removidoEm: new Date() } });
             if (!resultado.count) throw new Error('Item indisponível.');
             break;
           }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Download, Eye, File, ImageIcon, X } from 'lucide-react';
+import { Download, ExternalLink, Eye, File, ImageIcon, X } from 'lucide-react';
 import { mimePreviaQuadro } from '@/lib/quadro';
 import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import AnexoPdf from '../AnexoPdf';
@@ -50,12 +50,19 @@ function AnexoImagem({ nome, url, previa }: { nome: string; url: string; previa:
   </>;
 }
 
-export default function AnexosCartao({ anexos }: { anexos: { id: string; nome: string; mime: string }[] }) {
+export default function AnexosCartao({ anexos }: { anexos: { id: string; nome: string; mime: string; urlExterna?: string | null }[] }) {
   if (!anexos.length) return <p className="text-sm text-muted">Sem anexos.</p>;
   return <ul className="divide-y divide-line">
     {anexos.map(anexo => {
       const url = `/api/quadro/anexos?id=${encodeURIComponent(anexo.id)}`;
       const previa = `${url}&visualizar=1`;
+      if (anexo.urlExterna) return <li key={anexo.id} className="flex items-center gap-2 py-2">
+        <span className={miniatura}><File size={20} aria-hidden="true" /></span>
+        <span className="min-w-0 flex-1 break-words text-sm">{anexo.nome}</span>
+        <a href={anexo.urlExterna} target="_blank" rel="noopener noreferrer" aria-label={`Abrir link ${anexo.nome}`} className={acao}>
+          <ExternalLink size={17} aria-hidden="true" />
+        </a>
+      </li>;
       return <li key={anexo.id} className="flex items-center gap-2 py-2">
         {anexo.mime === 'application/pdf' ? <AnexoPdf url={url} urlVisualizacao={previa} nome={anexo.nome} compacto />
           : mimePreviaQuadro(anexo.mime) ? <AnexoImagem nome={anexo.nome} url={url} previa={previa} />

@@ -16,7 +16,7 @@ model QuadroColuna {
 
 model QuadroCartao {
   id          String             @id @default(uuid()) @db.Uuid
-  titulo      String             @db.VarChar(160)
+  titulo      String
   descricao   String             @default("")
   colunaId    String             @db.Uuid
   criadoEm    DateTime           @default(now())
@@ -26,6 +26,7 @@ model QuadroCartao {
   responsavelIds String[]        @default([])
   responsaveisSistema String[]   @default([])
   responsavelVendaDefinido Boolean @default(false)
+  detalhesImportadosEm DateTime?
   entregaEm   DateTime?
   arquivadoEm DateTime?
   origemTrello String?           @unique @db.VarChar(24)
@@ -78,11 +79,13 @@ model QuadroComentario {
 model QuadroChecklist {
   id        String      @id @default(uuid()) @db.Uuid
   cartaoId  String      @db.Uuid
-  titulo    String      @db.VarChar(200)
+  titulo    String
   concluido Boolean     @default(false)
   criadoEm  DateTime    @default(now())
   origemTrello String? @unique @db.VarChar(24)
   grupoTrello String? @db.VarChar(24)
+  grupoNome   String?
+  removidoEm  DateTime?
   cartao    QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
 
   @@index([cartaoId, criadoEm])
@@ -91,11 +94,15 @@ model QuadroChecklist {
 model QuadroAnexo {
   id       String      @id @default(uuid()) @db.Uuid
   cartaoId String      @db.Uuid
-  nome     String      @db.VarChar(240)
+  nome     String
   mime     String      @db.VarChar(100)
   bytes    Int
   criadoEm DateTime    @default(now())
   origemTrello String? @unique @db.VarChar(24)
+  arquivoLocal Boolean   @default(false)
+  urlExterna   String?
+  arquivoOrigem String?
+  erroImportacao Int?
   cartao   QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
 
   @@index([cartaoId, criadoEm])
@@ -120,6 +127,7 @@ model EnvioVenda {
   blingId      BigInt?
   blingNumero  BigInt?
   trelloUrl    String?
+  quadroCartaoId String? @db.Uuid
   carga        String?
   criadoEm     DateTime  @default(now())
   bloqueadoAte DateTime?

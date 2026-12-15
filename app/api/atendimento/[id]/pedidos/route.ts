@@ -4,6 +4,8 @@ import { numeroPedido, pedidosDoCliente, telefonePedido } from '@/lib/integracoe
 import { buscarPedidosNoTrello, importarPedidoParaVinculo, situacaoPedidosTrello } from '@/lib/integracoes/trello';
 import { ErroPlataforma } from '@/lib/integracoes/bling';
 import { quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
+import { quadroLocalAtivo } from '@/lib/modoQuadro';
+import { dadosPedidosQuadro } from '@/lib/atendimento/pedidosQuadro';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -33,7 +35,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         orderBy: [{ criadoEm: 'desc' }, { cartao: 'desc' }],
         take: 31,
       }),
-      telefone ? [] : buscarPedidosNoTrello(termo, numero).catch(() => null),
+      telefone || quadroLocalAtivo() ? [] : buscarPedidosNoTrello(termo, numero).catch(() => null),
     ]);
     if (!remotos && !locais.length) return Response.json({
       erro: 'Não foi possível consultar o Trello agora. Tente novamente.',
@@ -58,6 +60,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     skip: offset,
     take: 31,
   });
+  if (quadroLocalAtivo()) {
+    const pedidos = registros.slice(0, 30);
+    const dados = await dadosPedidosQuadro(pedidos.map(pedido => pedido.cartao));
+    if (query.get('situacao') === '1') {
+      return Response.json({ situacoes: Object.fromEntries([...dados].map(([chave, item]) => [chave, item.situacao])) }, { headers: privado });
+    }
+    return Response.json({
+      pedidos: pedidos.map(pedido => ({ ...pedido, quadroCartaoId: dados.get(pedido.cartao)?.id,
+        titulo: dados.get(pedido.cartao)?.titulo ?? pedido.titulo })),
+      mais: registros.length > 30, editorQuadro: true, quadroLocal: true,
+    }, { headers: privado });
+  }
   if (query.get('situacao') === '1') {
     try {
       const cartoes = registros.slice(0, 30).filter(pedido => !pedido.cartao.startsWith('blingVenda'));
@@ -80,6 +94,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (typeof cartao !== 'string' || !/^[a-z\d]{1,100}$/i.test(cartao)) return json({ erro: 'Pedido inválido.' }, 400);
   const pedido = await prisma.pedidoCliente.findUnique({ where: { cartao }, select: { telefone: true } });
   if (!pedido) {
+    if (quadroLocalAtivo()) return json({ erro: 'Pedido indisponível.' }, 404);
     let importado;
     try {
       importado = await importarPedidoParaVinculo(cartao);

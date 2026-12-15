@@ -2,13 +2,14 @@ import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { telefonePedido, telefonesDoCartao } from '@/lib/integracoes/pedidosCliente.mjs';
 import { variantesTelefone } from '@/lib/whatsapp/conteudo.mjs';
+import { chaveCartaoLocal } from '@/lib/chaveCartao';
 
 const ativo = { OR: [{ conversaExcluidaEm: null }, { ultimaMensagemEm: { not: null } }] };
 const dados = { id: true, nome: true, telefone: true } as const;
 
-export async function contatosDoCartao(cartao: { descricao: string; atalhoTrello: string | null }) {
-  const pedido = cartao.atalhoTrello ? await prisma.pedidoCliente.findUnique({ where: { cartao: cartao.atalhoTrello },
-    select: { telefone: true, vinculos: { where: { cliente: ativo }, select: { cliente: { select: dados } } } } }) : null;
+export async function contatosDoCartao(cartao: { id: string; descricao: string; atalhoTrello: string | null }) {
+  const pedido = await prisma.pedidoCliente.findUnique({ where: { cartao: cartao.atalhoTrello ?? chaveCartaoLocal(cartao.id) },
+    select: { telefone: true, vinculos: { where: { cliente: ativo }, select: { cliente: { select: dados } } } } });
   const cadastrado = telefonePedido(pedido?.telefone);
   const numeros = cadastrado ? [cadastrado] : telefonesDoCartao(cartao.descricao);
   const variantes = numeros.flatMap(numero => variantesTelefone(numero));

@@ -12,7 +12,7 @@ import { idQuadro, LIMITE_ANEXO_QUADRO, mimePreviaQuadro } from '@/lib/quadro';
 import { obterUsuarioSessao } from '@/lib/sessao';
 import { mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 import { abrirAnexoTrello, anexarAoCartaoTrello } from '@/lib/integracoes/trello';
-import { quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
+import { quadroTrelloAtivo, quadroTrelloLeitura } from '@/lib/integracoes/quadroTrello';
 
 function armazenamento() {
   const configurado = process.env.GYN_QUADRO_ANEXOS_DIR;
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     await mkdir(pasta, { recursive: true, mode: 0o700 });
     const fluxo = Readable.fromWeb(arquivo.stream() as NodeReadableStream<Uint8Array>);
     await pipeline(fluxo, createWriteStream(caminho, { flags: 'wx', mode: 0o600 }));
-    await prisma.quadroAnexo.create({ data: { id, cartaoId, nome, mime, bytes: arquivo.size } });
+    await prisma.quadroAnexo.create({ data: { id, cartaoId, nome, mime, bytes: arquivo.size, arquivoLocal: true } });
     return Response.json({ id }, { status: 201, headers: privado });
   } catch {
     await unlink(caminho).catch(() => {});
@@ -72,7 +72,7 @@ export async function GET(request: Request) {
   if (!idQuadro(id)) return erro('Anexo indisponível.', 404);
   const anexo = await prisma.quadroAnexo.findUnique({ where: { id }, include: { cartao: { select: { origemTrello: true } } } });
   if (!anexo) return erro('Anexo indisponível.', 404);
-  if (anexo.origemTrello && anexo.cartao.origemTrello && quadroTrelloAtivo()) {
+  if (!anexo.arquivoLocal && anexo.origemTrello && anexo.cartao.origemTrello && quadroTrelloLeitura() && !anexo.urlExterna && !anexo.erroImportacao) {
     try {
       const resposta = await abrirAnexoTrello(anexo.cartao.origemTrello, anexo.origemTrello, request, !busca.has('visualizar'));
       for (const [chave, valor] of Object.entries(privado)) resposta.headers.set(chave, valor);

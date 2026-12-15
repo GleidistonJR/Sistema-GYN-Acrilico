@@ -4,6 +4,7 @@ set -euo pipefail
 revisao=${1:?Informe o SHA do commit}
 diretorio=${2:?Informe o diretório temporário}
 checksum=${3:?Informe o SHA-256 do arquivo}
+modo=${4:-}
 [[ "$revisao" =~ ^[a-f0-9]{40}$ && "$diretorio" =~ ^/tmp/gyn-web\.[a-zA-Z0-9]+$ && "$checksum" =~ ^[a-f0-9]{64}$ ]]
 cd "$diretorio"
 trap 'rm -f -- "$diretorio/gyn-web.tar.gz"; rmdir -- "$diretorio"' EXIT
@@ -18,7 +19,15 @@ docker image load --input gyn-web.tar.gz
 [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$imagem")" == "$revisao" ]]
 anterior=$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$servico")
 if [[ "$anterior" != "$imagem" ]]; then
-  docker service update --detach --no-resolve-image --image "$imagem" --update-monitor 65s "$servico"
+  opcoes=()
+  if [[ "$modo" == quadro-local ]]; then
+    install -d -o 1000 -g 1000 -m 0700 /var/lib/gyn-quadro-anexos
+    opcoes+=(--env-add GYN_QUADRO_LOCAL=1 --env-add GYN_QUADRO_ANEXOS_DIR=/dados/quadro-anexos)
+    if ! docker service inspect "$servico" --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{println .Target}}{{end}}' +      | grep -Fxq '/dados/quadro-anexos'; then
+      opcoes+=(--mount-add type=bind,source=/var/lib/gyn-quadro-anexos,target=/dados/quadro-anexos)
+    fi
+  fi
+  docker service update --detach --no-resolve-image --image "$imagem" --update-monitor 65s "${opcoes[@]}" "$servico"
 fi
 
 for tentativa in $(seq 1 36); do

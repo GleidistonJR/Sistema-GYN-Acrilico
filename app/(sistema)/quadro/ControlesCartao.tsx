@@ -5,8 +5,8 @@ import { Check, LoaderCircle, Trash2 } from 'lucide-react';
 import { useRef } from 'react';
 import BuscaOpcoesQuadro from './BuscaOpcoesQuadro';
 
-export function MarcarItemQuadro({ titulo, concluido, somenteLeitura = false }: {
-  titulo: string; concluido: boolean; somenteLeitura?: boolean;
+export function MarcarItemQuadro({ titulo, grupo, concluido, somenteLeitura = false }: {
+  titulo: string; grupo?: string | null; concluido: boolean; somenteLeitura?: boolean;
 }) {
   const { pending, data } = useFormStatus();
   const marcada = pending && data ? data.get('concluido') === '1' : concluido;
@@ -14,7 +14,10 @@ export function MarcarItemQuadro({ titulo, concluido, somenteLeitura = false }: 
     <input type="checkbox" checked={marcada} disabled={pending || somenteLeitura}
       className="size-5 shrink-0 cursor-pointer accent-teal-500 disabled:cursor-default sm:size-6"
       onChange={evento => evento.currentTarget.form?.requestSubmit()} />
-    <span className={`min-w-0 break-words ${marcada ? 'text-muted line-through' : ''}`}>{titulo}</span>
+    <span className="min-w-0 break-words">
+      <span className={marcada ? 'text-muted line-through' : undefined}>{titulo}</span>
+      {grupo && <span className="block text-xs text-muted">{grupo}</span>}
+    </span>
   </label>;
 }
 

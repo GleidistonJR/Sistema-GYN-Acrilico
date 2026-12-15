@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   try {
     const consulta = new URL(request.url).searchParams;
     if (consulta.has('quadro')) {
-      if (!quadroTrelloAtivo()) return Response.json({ erro: 'Quadro desativado.' }, { status: 503, headers });
+      if (!quadroTrelloAtivo()) return Response.json({ cartoes: 0 }, { headers });
       if (consulta.has('inicio') || consulta.has('fim')) {
         const inicio = Number(consulta.get('inicio'));
         const fim = Number(consulta.get('fim'));

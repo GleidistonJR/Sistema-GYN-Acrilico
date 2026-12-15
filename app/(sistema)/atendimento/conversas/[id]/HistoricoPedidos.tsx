@@ -5,7 +5,7 @@ import { Columns3, ExternalLink, Plus, Tag, X } from 'lucide-react';
 import EditorCartaoTrello from './EditorCartaoTrello';
 import CartaoQuadroModal from './CartaoQuadroModal';
 
-type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string };
+type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string; quadroCartaoId?: string };
 type Situacao = {
   colunas: { nome: string; cartao: string; arquivado: boolean }[];
   estado: 'andamento' | 'entregue' | null;
@@ -19,7 +19,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [pagina, setPagina] = useState(0);
-  const [resultado, setResultado] = useState<{ pagina: number; pedidos: Pedido[]; mais?: boolean; erro?: string; editorQuadro?: boolean }>();
+  const [resultado, setResultado] = useState<{ pagina: number; pedidos: Pedido[]; mais?: boolean; erro?: string; editorQuadro?: boolean; quadroLocal?: boolean }>();
   const [situacoes, setSituacoes] = useState<{ chave: string; itens?: Record<string, Situacao> }>();
   const [atualizacao, setAtualizacao] = useState(0);
   const [cartaoEditando, setCartaoEditando] = useState<string | null>(null);
@@ -91,6 +91,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
       {!!atual?.pedidos.length && <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {atual.pedidos.map(pedido => {
           const somenteBling = pedido.cartao.startsWith('blingVenda');
+          const podeAbrir = atual.quadroLocal ? Boolean(pedido.quadroCartaoId) : !somenteBling;
           const situacao = situacoesAtuais?.itens?.[pedido.cartao];
           const conteudo = <>
             <span className="block break-words text-sm font-semibold">{pedido.titulo}</span>
@@ -101,14 +102,14 @@ export default function HistoricoPedidos({ cliente, fechar }: {
           </>;
           return <li key={pedido.cartao} className={`relative ${situacao?.estado === 'andamento' ? 'bg-warning-soft' : ''}`}>
             <div className={`space-y-1.5 px-3 py-2.5 ${somenteBling ? '' : 'pr-12'}`}>{conteudo}</div>
-            {!somenteBling && <>
-                <button type="button" aria-label={`Abrir cartão ${pedido.titulo}`} onClick={() => setCartaoEditando(pedido.cartao)}
+            {podeAbrir && <>
+                <button type="button" aria-label={`Abrir cartão ${pedido.titulo}`} onClick={() => setCartaoEditando(pedido.quadroCartaoId ?? pedido.cartao)}
                   className="absolute inset-0 w-full hover:bg-foreground/5 focus-visible:outline focus-visible:-outline-offset-2" />
-                <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
+                {!atual.quadroLocal && <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
                   aria-label={`Abrir ${pedido.titulo} no Trello`} title="Abrir no Trello"
                   className="absolute right-2 top-2 rounded-md p-2 text-secondary hover:bg-surface-muted hover:text-foreground">
                   <ExternalLink size={15} aria-hidden="true" />
-                </a>
+                </a>}
               </>}
           </li>;
         })}
@@ -120,7 +121,8 @@ export default function HistoricoPedidos({ cliente, fechar }: {
     </div>
   </dialog>
   {cartaoEditando && (atual?.editorQuadro
-    ? <CartaoQuadroModal codigo={cartaoEditando} fechar={() => { setCartaoEditando(null); setAtualizacao(n => n + 1); }} />
+    ? <CartaoQuadroModal {...(atual.quadroLocal ? { cartao: cartaoEditando } : { codigo: cartaoEditando })}
+      fechar={() => { setCartaoEditando(null); setAtualizacao(n => n + 1); }} />
     : <EditorCartaoTrello rota={`/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos/${encodeURIComponent(cartaoEditando)}`}
       fechar={() => setCartaoEditando(null)} atualizar={() => setAtualizacao(n => n + 1)} />)}
   </>;
@@ -184,15 +186,15 @@ function AdicionarPedido({ clienteId, aoVincular }: { clienteId: string; aoVincu
 
 function ColunasPedido({ situacao, carregando }: { situacao?: Situacao; carregando: boolean }) {
   if (!situacao?.colunas.length) return <p className="text-xs text-muted">
-    {carregando ? 'Consultando colunas do Trello…' : 'Coluna do Trello indisponível.'}
+    {carregando ? 'Consultando colunas…' : 'Coluna indisponível.'}
   </p>;
   return <div className="space-y-2">
     {situacao.estado === 'andamento' && <p className="text-xs font-semibold text-warning-ink">Em andamento</p>}
     <div className="space-y-1">
       <p className="flex items-center gap-1.5 text-xs font-semibold text-violet-ink">
-        <Columns3 size={13} aria-hidden="true" />Colunas do Trello
+        <Columns3 size={13} aria-hidden="true" />Colunas do quadro
       </p>
-      <ul aria-label="Colunas do Trello" className="flex flex-wrap gap-1.5">
+      <ul aria-label="Colunas do quadro" className="flex flex-wrap gap-1.5">
         {situacao.colunas.map(coluna => <li key={`${coluna.nome}:${coluna.cartao}`}
           className="rounded border border-violet-line bg-violet-soft px-2 py-1 text-xs text-violet-ink">
           {coluna.nome}{coluna.arquivado ? ' · arquivado' : ''}
@@ -203,7 +205,7 @@ function ColunasPedido({ situacao, carregando }: { situacao?: Situacao; carregan
       <p className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
         <Tag size={13} aria-hidden="true" />Etiquetas
       </p>
-      {situacao.etiquetas.length > 0 ? <ul aria-label="Etiquetas do Trello" className="flex flex-wrap gap-1.5">
+      {situacao.etiquetas.length > 0 ? <ul aria-label="Etiquetas" className="flex flex-wrap gap-1.5">
         {situacao.etiquetas.map(etiqueta => <li key={etiqueta.id} className={`rounded-full border border-current/25 px-2 py-1 text-xs font-semibold ${
           etiqueta.financeiro === 'total' ? 'bg-success-soft text-success-ink'
             : etiqueta.financeiro === 'entrada' ? 'bg-warning-soft text-warning-ink' : 'bg-surface-muted text-secondary'

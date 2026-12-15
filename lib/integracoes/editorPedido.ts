@@ -2,14 +2,16 @@ import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { abrirAnexoTrello, anexarAoCartaoTrello, arquivarEspelhoTrello, dadosEditorTrello, editarCartaoTrello, LIMITE_ANEXO_TRELLO, listarAnexosTrello, reabrirCartaoTrello } from '@/lib/integracoes/trello';
 import { mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
+import { quadroLocalAtivo } from '@/lib/modoQuadro';
 
 const json = (dados: object, status = 200) => Response.json(dados, { status, headers: privado });
 const idTrello = (valor: unknown): valor is string => typeof valor === 'string' && /^[a-f\d]{24}$/i.test(valor);
 const revisaoValida = (valor: unknown): valor is string => typeof valor === 'string' && /^[a-f\d]{64}$/i.test(valor);
 
 export function editorPedido<Contexto>(obterPedido: (contexto: Contexto) => Promise<{ cartao: string } | null>) {
+  const obterPedidoAtivo = (contexto: Contexto) => quadroLocalAtivo() ? null : obterPedido(contexto);
   async function GET(request: Request, contexto: Contexto) {
-    const pedido = await obterPedido(contexto);
+    const pedido = await obterPedidoAtivo(contexto);
     if (!pedido) return json({ erro: 'Pedido indisponível nesta conversa.' }, 404);
     const consulta = new URL(request.url).searchParams;
     const anexoId = consulta.get('anexo');
@@ -30,7 +32,7 @@ export function editorPedido<Contexto>(obterPedido: (contexto: Contexto) => Prom
 
   async function PATCH(request: Request, contexto: Contexto) {
     if (!mesmaOrigem(request)) return json({ erro: 'Acesso não autorizado.' }, 403);
-    const pedido = await obterPedido(contexto);
+    const pedido = await obterPedidoAtivo(contexto);
     if (!pedido) return json({ erro: 'Pedido indisponível nesta conversa.' }, 404);
     const dados = await request.json().catch(() => null);
     try {
@@ -63,7 +65,7 @@ export function editorPedido<Contexto>(obterPedido: (contexto: Contexto) => Prom
 
   async function POST(request: Request, contexto: Contexto) {
     if (!mesmaOrigem(request)) return json({ erro: 'Acesso não autorizado.' }, 403);
-    const pedido = await obterPedido(contexto);
+    const pedido = await obterPedidoAtivo(contexto);
     if (!pedido) return json({ erro: 'Pedido indisponível nesta conversa.' }, 404);
     if (Number(request.headers.get('content-length')) > LIMITE_ANEXO_TRELLO + 65536) return json({ erro: 'Limite de 10 MB por arquivo.' }, 413);
     const form = await request.formData().catch(() => null);

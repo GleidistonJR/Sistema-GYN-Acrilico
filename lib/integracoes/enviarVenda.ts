@@ -4,7 +4,9 @@ import { prisma } from '@/lib/prisma';
 import { bling, configuracaoBling, criptografar, descriptografar, ErroPlataforma, formasPagamento, identificarVendedorBling, tokenBling } from './bling';
 import { configuracaoTrello, criarCartao, procurarCartao, urlCartao } from './trello';
 import type { DadosVenda } from './dadosVenda';
-import { pedidoDoCartao } from './pedidosCliente.mjs';
+import { pedidoDoCartao, telefonePedido } from './pedidosCliente.mjs';
+import { quadroLocalAtivo } from '@/lib/modoQuadro';
+import { chaveCartaoLocal } from '@/lib/chaveCartao';
 
 type ProdutoBling = { id: number; nome: string; codigo: string; unidade?: string };
 type Pedido = { id: number; numero: number; numeroLoja?: string; itens?: { codigo: string; descricao: string }[] };
@@ -14,18 +16,29 @@ const recusado = (erro: unknown) => erro instanceof ErroPlataforma &&
   [400, 401, 403, 404, 422, 429].includes(erro.status);
 const idValido = (valor: number) => Number.isSafeInteger(valor) && valor > 0;
 
+async function vendaConcluida(envio: { blingNumero: bigint | null; trelloUrl: string | null; quadroCartaoId: string | null }) {
+  const numero = envio.blingNumero?.toString();
+  if (!quadroLocalAtivo()) return { status: 200, numero, trelloUrl: envio.trelloUrl, quadroCartaoId: envio.quadroCartaoId };
+  const codigo = envio.trelloUrl?.match(/^https:\/\/trello\.com\/c\/([a-z\d]{8})(?:\/|$)/i)?.[1];
+  const id = envio.quadroCartaoId ?? (codigo ? (await prisma.quadroCartao.findFirst({
+    where: { atalhoTrello: codigo }, select: { id: true },
+  }))?.id : undefined);
+  return { status: 200, numero, quadroCartaoId: id };
+}
+
 export async function retomarVenda(id: string, usuarioId: string, nomeVendedor?: string) {
   const envio = await prisma.envioVenda.findFirst({ where: { id, usuarioId } });
   if (!envio) return { status: 404, erro: 'Envio não encontrado.' };
-  if (envio.etapa === 'CONCLUIDO') return { status: 200, numero: envio.blingNumero?.toString(), trelloUrl: envio.trelloUrl };
+  if (envio.etapa === 'CONCLUIDO') return vendaConcluida(envio);
   if (!envio.carga) return { status: 409, erro: 'A tentativa foi recusada. Revise os dados e prepare outra venda.' };
   return enviarVenda(descriptografar<DadosVenda>(envio.carga), usuarioId, nomeVendedor);
 }
 
 export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVendedor?: string) {
   const config = configuracaoBling();
-  const trello = configuracaoTrello();
-  if (!config || !trello) return { status: 503, erro: 'Peça a um administrador para configurar Bling e Trello.' };
+  const local = quadroLocalAtivo();
+  const trello = local ? null : configuracaoTrello();
+  if (!config || (!local && !trello)) return { status: 503, erro: 'Peça a um administrador para configurar a integração de vendas.' };
 
   const referencia = 'GYN-' + venda.id;
   const marcador = 'Referência GYN ' + referencia;
@@ -37,7 +50,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
   });
   if (envio.usuarioId !== usuarioId) return { status: 404, erro: 'Envio não encontrado.' };
   if (envio.verificacao !== verificacao) return { status: 409, erro: 'Os dados desta tentativa precisam permanecer iguais durante a recuperação.' };
-  if (envio.etapa === 'CONCLUIDO') return { status: 200, numero: envio.blingNumero?.toString(), trelloUrl: envio.trelloUrl };
+  if (envio.etapa === 'CONCLUIDO') return vendaConcluida(envio);
 
   const agora = new Date();
   const bloqueadoAte = new Date(+agora + 240_000);
@@ -67,16 +80,48 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
   const telefone = venda.telefone ? `(${venda.telefone.slice(0, 2)}) ${venda.telefone.slice(2, -4)}-${venda.telefone.slice(-4)}` : '';
   const observacoes = venda.descricao ?? venda.itens.map(item => item.descricao).join('\n\n');
   const descricao = [observacoes, '', `Nome: ${venda.nome}`, ...(telefone ? [`Numero: ${telefone}`] : []), '', marcador].join('\n');
+  async function concluirQuadro(numeroConfirmado: bigint) {
+    const titulo = numeroConfirmado.toString() + ' - ' + venda.nome;
+    const quadroCartaoId = await prisma.$transaction(async tx => {
+      const coluna = await tx.quadroColuna.findFirst({
+        where: { arquivada: false, origemTrello: process.env.TRELLO_LISTA_PEDIDOS || '__' }, select: { id: true },
+      }) ?? await tx.quadroColuna.findFirst({ where: { arquivada: false },
+        orderBy: [{ posicao: 'asc' }, { id: 'asc' }], select: { id: true } });
+      const conta = await tx.user.findUnique({ where: { id: usuarioId },
+        select: { colaborador: { select: { inativadoEm: true } } } });
+      const existente = etapa === 'TRELLO_INCERTO' ? await tx.quadroCartao.findFirst({
+        where: { origemTrello: { not: null }, descricao: { contains: marcador } },
+        select: { id: true, atalhoTrello: true, criadoEm: true, titulo: true },
+      }) : null;
+      if (!existente && !coluna) throw new Error('Crie uma coluna ativa no quadro para concluir o pedido.');
+      const cartao = existente ?? await tx.quadroCartao.upsert({
+        where: { id: venda.id },
+        create: { id: venda.id, colunaId: coluna!.id, titulo, descricao, responsavelVendaDefinido: true,
+          responsaveisSistema: conta?.colaborador?.inativadoEm === null ? [usuarioId] : [] },
+        update: {}, select: { id: true, atalhoTrello: true, criadoEm: true, titulo: true },
+      });
+      const chave = cartao.atalhoTrello ?? chaveCartaoLocal(cartao.id);
+      const dados = { numero: numeroConfirmado.toString(), telefone: telefonePedido(venda.telefone) ?? '',
+        titulo: cartao.titulo, resumo: observacoes.trim().slice(0, 240) || null };
+      await tx.pedidoCliente.upsert({ where: { cartao: chave },
+        create: { cartao: chave, criadoEm: cartao.criadoEm, ...dados }, update: dados });
+      await tx.envioVenda.update({ where: { id: venda.id }, data: { etapa: 'CONCLUIDO', quadroCartaoId: cartao.id, carga: null } });
+      return cartao.id;
+    });
+    return { status: 200, numero: numeroConfirmado.toString(), quadroCartaoId };
+  }
+
   try {
-    if (etapa === 'TRELLO_INCERTO' && numero) {
+    if (trello && etapa === 'TRELLO_INCERTO' && numero) {
       const cartao = await procurarCartao(trello, marcador);
       if (!cartao) throw new Error('Confira no Trello se o cartão foi criado. A tentativa anterior ainda não teve confirmação.');
       const trelloUrl = await concluir(cartao);
       return { status: 200, numero: numero.toString(), trelloUrl };
     }
+    if (local && numero && (etapa === 'BLING_CRIADO' || etapa === 'TRELLO_INCERTO')) return await concluirQuadro(numero);
     const token = await tokenBling();
     if (etapa === 'PENDENTE' || etapa === 'CONTATO_INCERTO') {
-      if (descricao.length > 15_000) throw new Error('Reduza a descrição para que caiba no cartão do Trello.');
+      if (descricao.length > 15_000) throw new Error('Reduza a descrição para que caiba no cartão do pedido.');
       const skus = [...new Set(venda.itens.map(item => item.sku))];
       const query = new URLSearchParams({ criterio: '2', limite: '100' });
       for (const sku of skus) query.append('codigos[]', sku);
@@ -201,6 +246,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
 
     if (!numero) throw new Error('A confirmação do número do Bling está pendente.');
     const titulo = `${numero} - ${venda.nome}`;
+    if (!trello) return await concluirQuadro(numero);
     if (descricao.length > 15_000) throw new Error('A descrição ficou grande demais para o Trello.');
     await alterar({ etapa: 'TRELLO_INCERTO' });
     etapa = 'TRELLO_INCERTO';
