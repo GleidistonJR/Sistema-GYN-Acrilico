@@ -5,6 +5,7 @@ import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_ATENDIMENTO, PERFIS_QUADRO, permite } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { dataEntregaQuadro, idQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { FormularioQuadro, SalvarQuadro } from '../../FormularioQuadro';
 import EnviarAnexo from '../../EnviarAnexo';
 import AnexosCartao from '../../AnexosCartao';
@@ -12,7 +13,7 @@ import ComentarCartao from '../../ComentarCartao';
 import ResponsaveisCartao from '../../ResponsaveisCartao';
 import ContatosPedido from '../../ContatosPedido';
 import EtiquetasCartao from '../../EtiquetasCartao';
-import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro } from '../../ControlesCartao';
+import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro, SelecionarEntregaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
 import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
@@ -56,6 +57,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
     prisma.quadroEtiqueta.findMany({ orderBy: { nome: 'asc' } }),
   ]);
   if (!cartao) notFound();
+  const numeroBling = numeroPedido(cartao.titulo.split(/[-–—]/, 1)[0]);
   const arquivado = Boolean(cartao.arquivadoEm);
   const somenteLeitura = arquivado || falhaTrello;
   const membrosEditaveis = !somenteLeitura && (quadroLocalAtivo() || !cartao.origemTrello || Boolean(origem));
@@ -84,6 +86,11 @@ export default async function CartaoQuadro({ params, searchParams }: {
         <TituloCartao somenteLeitura={somenteLeitura} />
       </div>
       <div className="flex shrink-0 items-start gap-2">
+        {numeroBling && <a href={`/api/quadro/cartao/${id}/bling`} target="_blank" rel="noopener noreferrer"
+          aria-label={`Abrir pedido ${numeroBling} no Bling`} title="Abrir pedido no Bling"
+          className="grid size-9 shrink-0 place-items-center rounded-lg border border-line text-success-ink hover:bg-success-soft">
+          <span className="grid size-5 place-items-center rounded-md bg-success-soft text-sm font-bold leading-none" aria-hidden="true">B</span>
+        </a>}
         {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
           <ArquivarCartao arquivado={arquivado} />
         </FormularioQuadro>}
@@ -97,10 +104,8 @@ export default async function CartaoQuadro({ params, searchParams }: {
           <section className={secao}>
             <h2 className="flex items-center gap-2 font-bold"><CalendarDays size={18} aria-hidden="true" /> Data de entrega</h2>
             {somenteLeitura ? <p className="text-sm text-muted">{cartao.entregaEm ? rotuloEntregaQuadro.format(cartao.entregaEm) : 'Sem data definida'}</p>
-              : <FormularioQuadro key={cartao.entregaEm?.toISOString() ?? ''} operacao="entrega" cartao={id} className="flex flex-wrap items-center gap-2">
-                <input type="date" name="entrega" aria-label="Data de entrega" className={`${campo} min-w-0 flex-1`}
-                  defaultValue={cartao.entregaEm ? dataEntregaQuadro.format(cartao.entregaEm) : ''} />
-                <SalvarQuadro>Salvar data</SalvarQuadro>
+              : <FormularioQuadro key={cartao.entregaEm?.toISOString() ?? ''} operacao="entrega" cartao={id}>
+                <SelecionarEntregaQuadro atual={cartao.entregaEm ? dataEntregaQuadro.format(cartao.entregaEm) : ''} campo={campo} />
               </FormularioQuadro>}
           </section>
         </div>
@@ -140,7 +145,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
         <section className={secao}>
           <h2 className="flex items-center gap-2 font-bold"><Paperclip size={17} aria-hidden="true" /> Anexos</h2>
           {!somenteLeitura && <EnviarAnexo cartao={id} />}
-          <AnexosCartao anexos={cartao.anexos} podeExcluir={usuario.role === 'ADMIN' && !somenteLeitura && !origem} />
+          <AnexosCartao anexos={cartao.anexos} podeExcluir={!somenteLeitura && !origem} />
         </section>
       </div>
 

@@ -2,8 +2,56 @@
 
 import { useFormStatus } from 'react-dom';
 import { Check, LoaderCircle, Trash2 } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+import { dataEntregaQuadro } from '@/lib/quadro';
 import BuscaOpcoesQuadro from './BuscaOpcoesQuadro';
+
+export function SelecionarEntregaQuadro({ atual, campo }: { atual: string; campo: string }) {
+  const { pending } = useFormStatus();
+  const entrada = useRef<HTMLInputElement>(null);
+  const [erroPrazo, setErroPrazo] = useState('');
+
+  function salvar(valor: string) {
+    if (!entrada.current || pending || valor === atual) return;
+    entrada.current.value = valor;
+    entrada.current.form?.requestSubmit();
+  }
+
+  function aplicarPrazo(valor: string) {
+    const texto = valor.trim();
+    if (!texto) return;
+    const dias = Number(texto);
+    const hoje = Date.parse(dataEntregaQuadro.format(new Date()) + 'T00:00:00Z');
+    const dia = hoje + dias * 86_400_000;
+    if (!/^\d+$/.test(texto) || !Number.isSafeInteger(dias) || dia > Date.UTC(9999, 11, 31)) {
+      setErroPrazo('Informe uma quantidade válida de dias corridos.');
+      return;
+    }
+    setErroPrazo('');
+    salvar(new Date(dia).toISOString().slice(0, 10));
+  }
+
+  return <fieldset disabled={pending} aria-busy={pending} className="min-w-0 space-y-2">
+    <input type="hidden" name="entrega" defaultValue={atual} ref={entrada} />
+    <div className="flex flex-wrap items-end gap-2">
+      <input type="date" aria-label="Data de entrega" max="9999-12-31" className={`${campo} flex-[2_1_9rem]`}
+        defaultValue={atual} onChange={evento => {
+          if (evento.currentTarget.validity.valid) salvar(evento.currentTarget.value);
+        }} />
+      <label className="grid min-w-0 flex-[1_1_6rem] gap-1 text-xs text-muted">Dias corridos
+        <input inputMode="numeric" placeholder="Ex. 5" className={campo}
+          onChange={() => setErroPrazo('')} onBlur={evento => aplicarPrazo(evento.currentTarget.value)}
+          onKeyDown={evento => {
+            if (evento.key !== 'Enter') return;
+            evento.preventDefault();
+            aplicarPrazo(evento.currentTarget.value);
+          }} />
+      </label>
+    </div>
+    {pending && <p role="status" className="text-xs text-muted">Salvando data…</p>}
+    {erroPrazo && <p role="alert" className="text-xs text-danger-ink">{erroPrazo}</p>}
+  </fieldset>;
+}
 
 export function MarcarItemQuadro({ titulo, grupo, concluido, somenteLeitura = false }: {
   titulo: string; grupo?: string | null; concluido: boolean; somenteLeitura?: boolean;

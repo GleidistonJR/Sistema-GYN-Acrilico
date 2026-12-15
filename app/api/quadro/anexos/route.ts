@@ -103,7 +103,7 @@ export async function GET(request: Request) {
 
 export async function DELETE(request: Request) {
   const usuario = await obterUsuarioSessao();
-  if (usuario?.role !== 'ADMIN' || !mesmaOrigem(request)) return erro('Acesso não autorizado.', 403);
+  if (!usuario || !permite(PERFIS_QUADRO, usuario.role) || !mesmaOrigem(request)) return erro('Acesso não autorizado.', 403);
   const id = new URL(request.url).searchParams.get('id');
   if (!idQuadro(id)) return erro('Anexo indisponível.', 404);
   try {
