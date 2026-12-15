@@ -1,51 +1,91 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Paperclip } from 'lucide-react';
 import { LIMITE_ANEXO_QUADRO } from '@/lib/quadro';
+import { arquivosColados } from '@/lib/arquivosColados';
+import { useAcompanharAnexo } from './EdicaoTextoCartao';
 
 export default function EnviarAnexo({ cartao }: { cartao: string }) {
   const router = useRouter();
+  const acompanharAnexo = useAcompanharAnexo();
+  const ocupado = useRef(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
 
-  async function enviar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    if (enviando) return;
-    const form = evento.currentTarget;
-    const dados = new FormData(form);
-    const arquivo = dados.get('arquivo');
-    if (!(arquivo instanceof File) || !arquivo.size || arquivo.size > LIMITE_ANEXO_QUADRO) {
-      setErro('Selecione um arquivo de até 10 MB.');
-      return;
-    }
+  const enviarLote = useCallback(async (arquivos: File[]) => {
+    ocupado.current = true;
     setEnviando(true);
     setErro('');
+    const falhas: string[] = [];
+    let enviados = 0;
     try {
-      const resposta = await fetch('/api/quadro/anexos', { method: 'POST', body: dados });
-      if (!resposta.ok) {
-        const resultado = await resposta.json().catch(() => null);
-        throw new Error(resultado?.erro ?? 'Não foi possível anexar o arquivo.');
+      for (const arquivo of arquivos) {
+        if (!arquivo.size || arquivo.size > LIMITE_ANEXO_QUADRO) {
+          falhas.push(`${arquivo.name} — selecione um arquivo válido de até 10 MB.`);
+          continue;
+        }
+        const dados = new FormData();
+        dados.set('cartao', cartao);
+        dados.set('arquivo', arquivo);
+        try {
+          const resposta = await fetch('/api/quadro/anexos', { method: 'POST', body: dados });
+          if (!resposta.ok) {
+            const resultado = await resposta.json().catch(() => null);
+            falhas.push(`${arquivo.name} — ${resultado?.erro ?? 'Não foi possível anexar o arquivo.'}`);
+          } else enviados++;
+        } catch {
+          falhas.push(`${arquivo.name} — envio sem confirmação. Confira a lista de anexos.`);
+        }
       }
-      form.reset();
-      router.refresh();
-    } catch (falha) {
-      setErro(falha instanceof Error ? falha.message : 'Não foi possível anexar o arquivo.');
     } finally {
+      if (enviados) router.refresh();
+      if (falhas.length) setErro(falhas.join('\n'));
+      ocupado.current = false;
       setEnviando(false);
     }
-  }
+    return falhas.length === 0;
+  }, [cartao, router]);
 
-  return <form onSubmit={enviar} className="space-y-2">
-    <input type="hidden" name="cartao" value={cartao} />
-    <div className="flex flex-wrap items-center gap-2">
-      <input type="file" name="arquivo" required aria-label="Arquivo para anexar" className="max-w-full text-sm file:mr-2 file:rounded-lg file:border file:border-line file:bg-surface-muted file:px-3 file:py-2 file:text-foreground" />
-      <button disabled={enviando} type="submit" className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50">
-        <Paperclip size={15} aria-hidden="true" />{enviando ? 'Enviando…' : 'Anexar'}
-      </button>
-    </div>
-    <p className="text-xs text-muted">Até 10 MB por arquivo.</p>
-    {erro && <p role="alert" className="text-sm text-danger-ink">{erro}</p>}
-  </form>;
+  const enviar = useCallback((arquivos: File[]) => {
+    if (!arquivos.length) return;
+    if (ocupado.current) {
+      setErro('Aguarde o envio em andamento antes de colar outro arquivo.');
+      return;
+    }
+    acompanharAnexo(enviarLote(arquivos));
+  }, [acompanharAnexo, enviarLote]);
+
+  useEffect(() => {
+    function colar(evento: ClipboardEvent) {
+      if (evento.defaultPrevented || (evento.target instanceof Element && evento.target.closest('dialog'))) return;
+      const arquivos = arquivosColados(evento.clipboardData);
+      if (!arquivos.length) return;
+      evento.preventDefault();
+      enviar(arquivos);
+    }
+    function receber(evento: MessageEvent) {
+      if (window.parent === window || evento.source !== window.parent || evento.origin !== window.location.origin
+        || evento.data?.tipo !== 'gyn:colar-anexos' || !Array.isArray(evento.data.arquivos)) return;
+      enviar(evento.data.arquivos.filter((arquivo: unknown): arquivo is File => arquivo instanceof File));
+    }
+    document.addEventListener('paste', colar);
+    window.addEventListener('message', receber);
+    return () => {
+      document.removeEventListener('paste', colar);
+      window.removeEventListener('message', receber);
+    };
+  }, [enviar]);
+
+  return <div className="space-y-2" aria-busy={enviando}>
+    <input type="file" multiple disabled={enviando} aria-label="Arquivo para anexar"
+      onChange={evento => {
+        const arquivos = Array.from(evento.currentTarget.files ?? []);
+        evento.currentTarget.value = '';
+        enviar(arquivos);
+      }} className="max-w-full text-sm file:mr-2 file:rounded-lg file:border file:border-line file:bg-surface-muted file:px-3 file:py-2 file:text-foreground disabled:opacity-50" />
+    <p className="text-xs text-muted">Escolha arquivos ou cole com Ctrl+V. Até 10 MB por arquivo.</p>
+    {enviando && <p role="status" className="text-sm text-muted">Anexando arquivos…</p>}
+    {erro && <p role="alert" className="whitespace-pre-line text-sm text-danger-ink">{erro}</p>}
+  </div>;
 }

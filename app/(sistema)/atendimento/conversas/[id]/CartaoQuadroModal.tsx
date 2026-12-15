@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { arquivosColados } from '@/lib/arquivosColados';
 
 export default function CartaoQuadroModal({ codigo, cartao, fechar }: ({ codigo: string; cartao?: never } | { codigo?: never; cartao: string })
   & { fechar: () => void }) {
@@ -41,6 +42,13 @@ export default function CartaoQuadroModal({ codigo, cartao, fechar }: ({ codigo:
   }
 
   return <dialog ref={modal} aria-labelledby="titulo-cartao-quadro" onCancel={event => { event.preventDefault(); solicitarFechamento(); }}
+    onPaste={evento => {
+      if (!pronto.current || !quadro.current?.contentWindow) return;
+      const arquivos = arquivosColados(evento.clipboardData);
+      if (!arquivos.length) return;
+      evento.preventDefault();
+      quadro.current.contentWindow.postMessage({ tipo: 'gyn:colar-anexos', arquivos }, window.location.origin);
+    }}
     className="m-auto w-[calc(100%-1rem)] max-w-6xl overflow-hidden rounded-2xl border border-line bg-surface text-foreground shadow-xl backdrop:bg-black/65">
     <header className="flex items-center justify-between border-b border-line px-4 py-2">
       <h2 id="titulo-cartao-quadro" className="font-semibold">Cartão do quadro</h2>

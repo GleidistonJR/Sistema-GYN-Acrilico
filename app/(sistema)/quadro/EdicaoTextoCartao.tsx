@@ -17,9 +17,11 @@ type Edicao = {
   cancelar: (campo: Campo) => void;
   salvar: (campo: Campo) => Promise<boolean>;
   salvarTudo: () => Promise<boolean>;
+  acompanharAnexo: (envio: Promise<boolean>) => void;
 };
 const Contexto = createContext<Edicao | null>(null);
 const useEdicao = () => useContext(Contexto)!;
+export const useAcompanharAnexo = () => useEdicao().acompanharAnexo;
 
 export function EdicaoTextoCartao({ id, titulo, descricao, incorporado, somenteLeitura, children }: Textos & {
   id: string; incorporado: boolean; somenteLeitura: boolean; children: ReactNode;
@@ -30,6 +32,13 @@ export function EdicaoTextoCartao({ id, titulo, descricao, incorporado, somenteL
   const rascunhos = useRef({ titulo, descricao });
   const confirmados = useRef({ titulo, descricao });
   const fila = useRef(Promise.resolve(true));
+  const envioAnexo = useRef<Promise<boolean> | null>(null);
+  const acompanharAnexo = useCallback((envio: Promise<boolean>) => {
+    envioAnexo.current = envio;
+    void envio.then(() => {
+      if (envioAnexo.current === envio) envioAnexo.current = null;
+    });
+  }, []);
 
   const digitar = useCallback((campo: Campo, valor: string) => {
     rascunhos.current[campo] = valor;
@@ -64,7 +73,7 @@ export function EdicaoTextoCartao({ id, titulo, descricao, incorporado, somenteL
   }, [digitar, id, somenteLeitura]);
 
   const salvarTudo = useCallback(async () => {
-    const resultados = await Promise.all([salvar('titulo'), salvar('descricao')]);
+    const resultados = await Promise.all([salvar('titulo'), salvar('descricao'), envioAnexo.current ?? true]);
     return resultados.every(Boolean);
   }, [salvar]);
 
@@ -80,7 +89,7 @@ export function EdicaoTextoCartao({ id, titulo, descricao, incorporado, somenteL
     return () => window.removeEventListener('message', responder);
   }, [incorporado, salvarTudo]);
 
-  return <Contexto.Provider value={{ textos, erros, salvando, digitar, salvar, salvarTudo,
+  return <Contexto.Provider value={{ textos, erros, salvando, digitar, salvar, salvarTudo, acompanharAnexo,
     cancelar: campo => digitar(campo, confirmados.current[campo]) }}>
     {children}
   </Contexto.Provider>;
