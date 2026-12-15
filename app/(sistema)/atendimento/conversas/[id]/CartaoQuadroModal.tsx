@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { arquivosColados } from '@/lib/arquivosColados';
+import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 
 export default function CartaoQuadroModal({ codigo, cartao, fechar }: ({ codigo: string; cartao?: never } | { codigo?: never; cartao: string })
   & { fechar: () => void }) {
@@ -12,6 +13,7 @@ export default function CartaoQuadroModal({ codigo, cartao, fechar }: ({ codigo:
   const esperando = useRef(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState(false);
+  const cliqueFora = useCliqueForaModal<HTMLDialogElement>(solicitarFechamento);
   useEffect(() => {
     const dialogo = modal.current;
     dialogo?.showModal();
@@ -42,6 +44,7 @@ export default function CartaoQuadroModal({ codigo, cartao, fechar }: ({ codigo:
   }
 
   return <dialog ref={modal} aria-labelledby="titulo-cartao-quadro" onCancel={event => { event.preventDefault(); solicitarFechamento(); }}
+    {...cliqueFora}
     onPaste={evento => {
       if (!pronto.current || !quadro.current?.contentWindow) return;
       const arquivos = arquivosColados(evento.clipboardData);
