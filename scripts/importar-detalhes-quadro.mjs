@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { createWriteStream } from 'node:fs';
-import { mkdir, rename, stat, statfs, unlink } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, statfs, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -166,7 +166,7 @@ async function importarPeriodo(quadro, inicio, fim, telefones) {
     if (importados % 20 === 0) await aguardar(500);
   }
   console.log(new Date(inicio).toISOString().slice(0, 10) + ': ' + importados + ' cartões com detalhes copiados');
-  await aguardar(2500);
+  await aguardar(1300);
 }
 
 async function metadados() {
@@ -201,6 +201,11 @@ async function baixar() {
   await mkdir(pasta, { recursive: true });
   let copiados = 0;
   for (;;) {
+    const memoria = (await readFile('/proc/meminfo', 'utf8').catch(() => '')).match(/^MemAvailable:\s+(\d+)/m);
+    if (memoria && Number(memoria[1]) < 512000) {
+      await aguardar(20000);
+      continue;
+    }
     const anexos = await prisma.quadroAnexo.findMany({
       where: { arquivoLocal: false, arquivoOrigem: { not: null }, erroImportacao: null },
       orderBy: [{ criadoEm: 'desc' }, { id: 'asc' }], take: 30,
