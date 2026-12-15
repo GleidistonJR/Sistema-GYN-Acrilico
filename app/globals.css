@@ -182,7 +182,8 @@ body {
   overscroll-behavior: contain;
 }
 
-.sistema-layout:has(> .sistema-conteudo > [data-atendimento]) {
+.sistema-layout:has(> .sistema-conteudo > [data-atendimento]),
+.sistema-layout:has(> .sistema-conteudo > [data-quadro]) {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -190,11 +191,13 @@ body {
   overflow: clip;
 }
 
-.sistema-layout:has(> .sistema-conteudo > [data-atendimento]) > header {
+.sistema-layout:has(> .sistema-conteudo > [data-atendimento]) > header,
+.sistema-layout:has(> .sistema-conteudo > [data-quadro]) > header {
   flex-shrink: 0;
 }
 
-.sistema-conteudo:has(> [data-atendimento]) {
+.sistema-conteudo:has(> [data-atendimento]),
+.sistema-conteudo:has(> [data-quadro]) {
   min-height: 0;
   flex: 1;
 }
