@@ -266,8 +266,31 @@ export async function criarCartaoNoQuadroTrello(colunaId: string, titulo: string
   return atualizarDetalhesQuadroTrello(cartao.id);
 }
 
+export async function salvarTextoTrello(codigo: string, tipo: 'titulo' | 'descricao', anterior: string, texto: string) {
+  const { config, cartao } = await buscarCartaoQuadroTrello(codigo);
+  if (cartao.closed) throw new Error('Reabra o cartão para editar.');
+  const campo = tipo === 'titulo' ? 'name' : 'desc';
+  const atual = cartao[campo] ?? '';
+  const linhas = texto.split(/\r?\n/);
+  const enviado = campo === 'desc'
+    ? [texto, ...atual.split(/\r?\n/).filter(linha => /^Referência GYN [a-z\d-]+$/i.test(linha) && !linhas.includes(linha))].join('\n')
+    : texto;
+  if (atual !== anterior && atual !== enviado) throw new Error('O texto mudou no Trello. Atualize o cartão antes de salvar.');
+  if (enviado.length > 16000) throw new Error('Encurte a descrição para preservar a referência do pedido.');
+  const atualizado = atual === enviado ? cartao : await trello<Cartao>(config, `/cards/${cartao.id}`, { [campo]: enviado }, 'PUT');
+  const confirmado = atualizado[campo];
+  if (typeof confirmado !== 'string') throw new Error('O Trello não confirmou o texto do cartão.');
+  await prisma.$transaction([
+    prisma.quadroCartao.update({ where: { origemTrello: cartao.id }, data: { [tipo]: confirmado } }),
+    prisma.pedidoCliente.updateMany({ where: { cartao: cartao.shortLink }, data: tipo === 'titulo'
+      ? { titulo: confirmado }
+      : { resumo: confirmado.split(/\r?\n/).find(linha => linha.trim() && !/^(?:Nome:|N[uú]mero:|Referência GYN )/i.test(linha))?.slice(0, 240) ?? null } }),
+  ]);
+  invalidarQuadroTrello();
+  return confirmado;
+}
+
 type Mudanca =
-  | { tipo: 'editar'; titulo: string; descricao: string; tituloAnterior: string; descricaoAnterior: string }
   | { tipo: 'mover'; colunaId: string }
   | { tipo: 'moverEspelho'; id: string; colunaId: string }
   | { tipo: 'arquivar' | 'reabrir' }
@@ -284,16 +307,6 @@ export async function alterarCartaoNoQuadroTrello(codigo: string, mudanca: Mudan
   if (cartao.closed && mudanca.tipo !== 'reabrir') throw new Error('Reabra o cartão para editar.');
   const base = `/cards/${cartao.id}`;
   switch (mudanca.tipo) {
-    case 'editar':
-      if (cartao.name !== mudanca.tituloAnterior || cartao.desc !== mudanca.descricaoAnterior) {
-        throw new Error('Título ou descrição mudou no Trello. Atualize o cartão antes de salvar.');
-      }
-      await trello(config, base, {
-        name: mudanca.titulo,
-        desc: [mudanca.descricao, ...cartao.desc.split(/\r?\n/).filter(linha => /^Referência GYN [a-z\d-]+$/i.test(linha)
-          && !mudanca.descricao.split(/\r?\n/).includes(linha))].join('\n'),
-      }, 'PUT');
-      break;
     case 'mover':
     case 'moverEspelho': {
       const destino = await trello<Lista & { idBoard: string }>(config, `/lists/${mudanca.colunaId}?fields=closed,idBoard`);
@@ -348,13 +361,6 @@ export async function alterarCartaoNoQuadroTrello(codigo: string, mudanca: Mudan
       await arquivarEspelhoTrello(cartao.id, mudanca.id);
       await prisma.quadroEspelho.deleteMany({ where: { origemTrello: mudanca.id } });
       break;
-  }
-  if (mudanca.tipo === 'editar') {
-    const atualizado = await trello<Cartao>(config, `${base}?fields=${camposCartao}`);
-    await prisma.pedidoCliente.updateMany({ where: { cartao: atualizado.shortLink }, data: {
-      titulo: atualizado.name,
-      resumo: atualizado.desc.split(/\r?\n/).find(linha => linha.trim() && !/^(?:Nome:|N[uú]mero:|Referência GYN )/i.test(linha))?.slice(0, 240) ?? null,
-    } });
   }
   invalidarQuadroTrello();
   await atualizarDetalhesQuadroTrello(cartao.id);

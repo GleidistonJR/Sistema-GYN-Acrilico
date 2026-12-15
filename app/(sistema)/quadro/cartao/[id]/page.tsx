@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Archive, CheckSquare, Download, Eye, MessageSquare, Paperclip } from 'lucide-react';
+import { CheckSquare, Download, Eye, MessageSquare, Paperclip } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
@@ -10,6 +10,7 @@ import EnviarAnexo from '../../EnviarAnexo';
 import EtiquetasCartao from '../../EtiquetasCartao';
 import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
+import { ArquivarCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
 
 const campo = 'w-full rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
 const secao = 'min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5';
@@ -46,18 +47,17 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const destinos = colunas.filter(coluna => coluna.id !== cartao.colunaId);
   const espelhavel = destinos.filter(coluna => !cartao.espelhos.some(espelho => espelho.colunaId === coluna.id));
 
-  return <article data-quadro-incorporado={incorporado || undefined} className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8">
-    {!incorporado && <Link className="inline-flex items-center gap-2 text-sm font-semibold text-info-ink hover:underline" href={arquivado ? '/quadro?arquivo=1' : '/quadro'}>
-      <ArrowLeft size={16} aria-hidden="true" /> Voltar ao quadro
-    </Link>}
+  return <EdicaoTextoCartao id={id} titulo={cartao.titulo} descricao={cartao.descricao} incorporado={incorporado} somenteLeitura={somenteLeitura}>
+  <article data-quadro-incorporado={incorporado || undefined} className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8">
+    {!incorporado && <VoltarAoQuadro href={arquivado ? '/quadro?arquivo=1' : '/quadro'} />}
     {falhaTrello && <p role="status" className="text-sm text-danger-ink">Trello indisponível. Atualize para voltar a editar.</p>}
-    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
-      <div className="min-w-0">
+    <header className="flex items-start justify-between gap-3 border-b border-line pb-4">
+      <div className="min-w-0 flex-1">
         <p className="mb-1 text-sm font-medium text-muted">{arquivado ? 'Arquivado · ' : ''}{cartao.coluna.nome}</p>
-        <h1 className="break-words text-2xl font-bold sm:text-3xl">{cartao.titulo}</h1>
+        <TituloCartao somenteLeitura={somenteLeitura} />
       </div>
       {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
-        <SalvarQuadro><Archive size={15} aria-hidden="true" />{arquivado ? 'Reabrir cartão' : 'Arquivar cartão'}</SalvarQuadro>
+        <ArquivarCartao arquivado={arquivado} />
       </FormularioQuadro>}
     </header>
 
@@ -65,14 +65,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
       <div className="space-y-5">
         <section className={secao}>
           <h2 className="font-bold">Descrição</h2>
-          {somenteLeitura ? <p className="whitespace-pre-wrap break-words text-sm">{cartao.descricao || 'Sem descrição.'}</p>
-            : <FormularioQuadro operacao="editar" cartao={id} className="grid gap-2">
-              <input type="hidden" name="tituloAnterior" value={cartao.titulo} />
-              <input type="hidden" name="descricaoAnterior" value={cartao.descricao} />
-              <label className="grid gap-1 text-sm">Título<input name="título" defaultValue={cartao.titulo} maxLength={160} required className={campo} /></label>
-              <textarea name="descrição" aria-label="Descrição" defaultValue={cartao.descricao} rows={7} maxLength={16000} className={`${campo} resize-y`} />
-              <div><SalvarQuadro destaque>Salvar cartão</SalvarQuadro></div>
-            </FormularioQuadro>}
+          <DescricaoCartao somenteLeitura={somenteLeitura} className={`${campo} resize-y`} />
         </section>
 
         <section className={secao}>
@@ -171,5 +164,5 @@ export default async function CartaoQuadro({ params, searchParams }: {
         </section>
       </aside>
     </div>
-  </article>;
+  </article></EdicaoTextoCartao>;
 }

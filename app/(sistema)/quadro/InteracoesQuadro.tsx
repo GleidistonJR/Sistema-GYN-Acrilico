@@ -53,7 +53,7 @@ export function AreaQuadro({ children }: { children: ReactNode }) {
   const borda = useRef(0);
   const quadroAnimacao = useRef(0);
   const ocupado = useRef(false);
-  const pan = useRef<{ id: number; x: number; scroll: number } | null>(null);
+  const pan = useRef<{ id: number; x: number } | null>(null);
   const [aviso, setAviso] = useState('');
   const [erro, setErro] = useState('');
 
@@ -147,20 +147,30 @@ export function AreaQuadro({ children }: { children: ReactNode }) {
   function iniciarPan(evento: PointerEvent<HTMLDivElement>) {
     if (evento.pointerType !== 'mouse' || evento.button !== 0 || evento.target !== evento.currentTarget
       || evento.nativeEvent.offsetY >= evento.currentTarget.clientHeight) return;
-    pan.current = { id: evento.pointerId, x: evento.clientX, scroll: evento.currentTarget.scrollLeft };
+    evento.preventDefault();
+    pan.current = { id: evento.pointerId, x: evento.clientX };
+    evento.currentTarget.dataset.pan = 'true';
     evento.currentTarget.setPointerCapture(evento.pointerId);
   }
 
   function moverPan(evento: PointerEvent<HTMLDivElement>) {
     if (pan.current?.id !== evento.pointerId) return;
-    evento.currentTarget.scrollLeft = pan.current.scroll - (evento.clientX - pan.current.x);
+    evento.preventDefault();
+    evento.currentTarget.scrollLeft -= evento.clientX - pan.current.x;
+    pan.current.x = evento.clientX;
+  }
+
+  function encerrarPan(evento: PointerEvent<HTMLDivElement>) {
+    if (pan.current?.id !== evento.pointerId) return;
+    pan.current = null;
+    delete evento.currentTarget.dataset.pan;
   }
 
   return <>
     {erro && <p role="alert" className="mt-2 shrink-0 text-sm text-danger-ink">{erro}</p>}
     {aviso && <p role="status" className="sr-only">{aviso}</p>}
     <div ref={area} aria-label="Colunas do quadro" tabIndex={0}
-      className="mt-3 flex min-h-0 flex-1 cursor-grab items-start overflow-x-auto pb-2 active:cursor-grabbing [&>section]:cursor-auto"
+      className="mt-3 flex min-h-0 flex-1 cursor-grab items-start overflow-x-auto pb-2 data-[pan=true]:cursor-grabbing data-[pan=true]:select-none [&>section]:cursor-auto"
       onDragStart={iniciar} onDragOver={sobre} onDrop={soltar} onDragEnd={limpar}
       onDragLeave={evento => {
         if (evento.relatedTarget instanceof Node && evento.currentTarget.contains(evento.relatedTarget)) return;
@@ -169,7 +179,7 @@ export function AreaQuadro({ children }: { children: ReactNode }) {
         borda.current = 0;
       }}
       onPointerDown={iniciarPan} onPointerMove={moverPan}
-      onLostPointerCapture={() => { pan.current = null; }}
+      onPointerUp={encerrarPan} onPointerCancel={encerrarPan} onLostPointerCapture={encerrarPan}
       onKeyDown={evento => {
         const alvo = evento.target instanceof HTMLElement ? evento.target.dataset.arrastarColuna : undefined;
         if (!alvo || (evento.key !== 'ArrowLeft' && evento.key !== 'ArrowRight')) return;

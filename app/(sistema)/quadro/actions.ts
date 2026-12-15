@@ -6,7 +6,7 @@ import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { coresEtiquetasQuadro, idQuadro } from '@/lib/quadro';
-import { alterarCartaoNoQuadroTrello, criarCartaoNoQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello } from '@/lib/integracoes/quadroTrello';
+import { alterarCartaoNoQuadroTrello, criarCartaoNoQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
 
 function campo(form: FormData, chave: string, limite: number, opcional = false) {
   const bruto = form.get(chave);
@@ -38,6 +38,32 @@ export async function lembrarColunaRecolhida(id: string, recolhida: boolean) {
     return {};
   } catch {
     return { erro: 'Não foi possível guardar a preferência da coluna.' };
+  }
+}
+
+export async function salvarTextoCartao(id: string, tipo: 'titulo' | 'descricao', anterior: string, rascunho: string): Promise<{ texto?: string; erro?: string }> {
+  await exigirUsuario(PERFIS_QUADRO);
+  if (!idQuadro(id) || (tipo !== 'titulo' && tipo !== 'descricao') || typeof anterior !== 'string' || typeof rascunho !== 'string') {
+    return { erro: 'Alteração inválida.' };
+  }
+  const texto = tipo === 'titulo' ? rascunho.trim() : rascunho;
+  const limite = tipo === 'titulo' ? 160 : 16000;
+  if (texto.length > limite || anterior.length > limite || (tipo === 'titulo' && !texto)) return { erro: 'Confira o texto do cartão.' };
+  try {
+    const cartao = await prisma.quadroCartao.findUnique({ where: { id }, select: { arquivadoEm: true, origemTrello: true } });
+    if (!cartao || cartao.arquivadoEm) return { erro: 'Cartão indisponível para edição.' };
+    let confirmado = texto;
+    if (cartao.origemTrello && quadroTrelloAtivo()) confirmado = await salvarTextoTrello(cartao.origemTrello, tipo, anterior, texto);
+    else {
+      const registro = await prisma.quadroCartao.updateMany({
+        where: { id, arquivadoEm: null, [tipo]: anterior }, data: { [tipo]: texto },
+      });
+      if (!registro.count) return { erro: 'O texto mudou. Atualize o cartão antes de salvar.' };
+    }
+    revalidatePath('/quadro');
+    return { texto: confirmado };
+  } catch (erro) {
+    return { erro: erro instanceof Error && erro.constructor === Error ? erro.message : 'Não foi possível salvar o texto.' };
   }
 }
 
@@ -116,11 +142,6 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         if (cartao.arquivadoEm && operacao !== 'reabrir') throw new Error('Reabra o cartão para editar.');
 
         switch (operacao) {
-          case 'editar':
-            await tx.quadroCartao.update({ where: { id }, data: {
-              titulo: campo(form, 'título', 160), descricao: campo(form, 'descrição', 16000, true),
-            } });
-            break;
           case 'mover': {
             const colunaId = identificador(form, 'coluna');
             if (!await tx.quadroColuna.findFirst({ where: { id: colunaId, arquivada: false }, select: { id: true } })) throw new Error('Coluna indisponível.');
@@ -200,10 +221,6 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
 async function atualizarVinculado(form: FormData, cartaoId: string, origem: string, autor: string) {
   const tipo = form.get('operacao');
   switch (tipo) {
-    case 'editar':
-      await alterarCartaoNoQuadroTrello(origem, { tipo, titulo: campo(form, 'título', 160), descricao: campo(form, 'descrição', 16000, true),
-        tituloAnterior: String(form.get('tituloAnterior') ?? ''), descricaoAnterior: String(form.get('descricaoAnterior') ?? '') });
-      break;
     case 'mover':
     case 'moverEspelho': {
       const colunaId = identificador(form, 'coluna');
