@@ -1,13 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, Columns3, ExternalLink, Pencil, Plus, Tag, UserPlus, X } from 'lucide-react';
-import { exibirTelefone } from '@/lib/atendimento/regras';
+import { Columns3, ExternalLink, Plus, Tag, X } from 'lucide-react';
 import EditorCartaoTrello from './EditorCartaoTrello';
 import CartaoQuadroModal from './CartaoQuadroModal';
 
-type Contato = { id: string; nome: string; telefone?: string | null };
-type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string; vinculos: { cliente: Contato }[] };
+type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm: string };
 type Situacao = {
   colunas: { nome: string; cartao: string; arquivado: boolean }[];
   estado: 'andamento' | 'entregue' | null;
@@ -24,16 +22,9 @@ export default function HistoricoPedidos({ cliente, fechar }: {
   const [resultado, setResultado] = useState<{ pagina: number; pedidos: Pedido[]; mais?: boolean; erro?: string; editorQuadro?: boolean }>();
   const [situacoes, setSituacoes] = useState<{ chave: string; itens?: Record<string, Situacao> }>();
   const [atualizacao, setAtualizacao] = useState(0);
-  const [editando, setEditando] = useState<string | null>(null);
   const [cartaoEditando, setCartaoEditando] = useState<string | null>(null);
   const [adicionandoPedido, setAdicionandoPedido] = useState(false);
-  const [busca, setBusca] = useState('');
-  const [achados, setAchados] = useState<{ termo: string; contatos: Contato[]; erro?: boolean }>();
   const [mensagem, setMensagem] = useState('');
-  const [erroVinculo, setErroVinculo] = useState('');
-  const [salvando, setSalvando] = useState(false);
-  const envio = useRef(false);
-  const termo = busca.trim();
   const atual = resultado?.pagina === pagina ? resultado : undefined;
   const chaveSituacoes = `${pagina}:${atualizacao}`;
   const situacoesAtuais = situacoes?.chave === chaveSituacoes ? situacoes : undefined;
@@ -73,48 +64,6 @@ export default function HistoricoPedidos({ cliente, fechar }: {
     return () => controle.abort();
   }, [cliente.id, pagina, chaveSituacoes]);
 
-  useEffect(() => {
-    if (!editando || termo.length < 2) return;
-    const controle = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ fila: 'todos', busca: termo });
-        const resposta = await fetch('/api/atendimento/clientes?' + params, { signal: controle.signal });
-        if (!resposta.ok) throw new Error();
-        const dados = await resposta.json();
-        if (!controle.signal.aborted) setAchados({ termo, contatos: dados.clientes });
-      } catch {
-        if (!controle.signal.aborted) setAchados({ termo, contatos: [], erro: true });
-      }
-    }, 250);
-    return () => { clearTimeout(timer); controle.abort(); };
-  }, [editando, termo]);
-
-  async function alterarVinculo(cartao: string, contato: Contato, remover = false) {
-    if (envio.current) return;
-    envio.current = true;
-    setSalvando(true);
-    setErroVinculo('');
-    setMensagem('');
-    try {
-      const resposta = await fetch(`/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cartao, clienteId: contato.id, remover }),
-      });
-      const dados = await resposta.json();
-      if (!resposta.ok) throw new Error(dados.erro || 'Não foi possível atualizar o vínculo.');
-      setMensagem(remover ? `Vínculo de ${contato.nome} removido.` : `Pedido vinculado a ${contato.nome}.`);
-      setEditando(null);
-      setAtualizacao(n => n + 1);
-      window.dispatchEvent(new Event('atendimento:atualizar'));
-    } catch (erro) {
-      setErroVinculo(erro instanceof Error ? erro.message : 'Não foi possível atualizar o vínculo.');
-    } finally {
-      envio.current = false;
-      setSalvando(false);
-    }
-  }
-
   return <><dialog ref={dialogo} aria-labelledby="titulo-historico-pedidos"
     onCancel={event => { event.preventDefault(); fechar(); }}
     className="m-auto max-h-[88dvh] w-[calc(100%-1.5rem)] max-w-xl overflow-y-auto rounded-xl border border-line bg-surface text-foreground shadow-xl backdrop:bg-black/60">
@@ -139,63 +88,29 @@ export default function HistoricoPedidos({ cliente, fechar }: {
         Nenhum pedido vinculado a este contato.
       </p>}
       {mensagem && <p role="status" className="text-sm text-success-ink">{mensagem}</p>}
-      {erroVinculo && <p role="alert" className="text-sm text-danger-ink">{erroVinculo}</p>}
       {!!atual?.pedidos.length && <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {atual.pedidos.map(pedido => {
           const somenteBling = pedido.cartao.startsWith('blingVenda');
           const situacao = situacoesAtuais?.itens?.[pedido.cartao];
-          return <li key={pedido.cartao}>
-          <details className="group">
-            <summary className={`flex cursor-pointer list-none items-start justify-between gap-3 px-3 py-2.5 hover:bg-surface-muted [&::-webkit-details-marker]:hidden ${situacao?.estado === 'andamento' ? 'bg-warning-soft' : ''}`}>
-            <div className="min-w-0 space-y-1.5">
-              <p className="break-words text-sm font-semibold">{pedido.titulo}</p>
-              {pedido.resumo && <p className="break-words text-sm text-muted">{pedido.resumo}</p>}
-              <time dateTime={pedido.criadoEm} className="block text-xs text-muted">{data.format(new Date(pedido.criadoEm))}</time>
-              {somenteBling ? <p className="text-xs text-muted">Pedido do Bling</p>
-                : <ColunasPedido situacao={situacao} carregando={!situacoesAtuais} />}
-            </div>
-            <ChevronDown size={16} className="mt-0.5 shrink-0 text-secondary group-open:rotate-180" aria-hidden="true" />
-            </summary>
-          <div className="space-y-2 border-t border-line px-3 py-2.5">
-            <div className="flex flex-wrap gap-2">
-              {!somenteBling && <button type="button" onClick={() => setCartaoEditando(pedido.cartao)}
-                className={`${acaoPedido} bg-info-soft text-info-ink`}><Pencil size={14} aria-hidden="true" />Editar cartão</button>}
-              <button type="button" disabled={salvando} aria-expanded={editando === pedido.cartao}
-                onClick={() => { setEditando(editando === pedido.cartao ? null : pedido.cartao); setBusca(''); setAchados(undefined); setErroVinculo(''); }}
-                className={`${acaoPedido} bg-success-soft text-success-ink`}>
-                <UserPlus size={14} aria-hidden="true" />{editando === pedido.cartao ? 'Cancelar vínculo' : 'Vincular outro contato'}
-              </button>
-              {!somenteBling && <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
-                className={`${acaoPedido} bg-surface-muted text-secondary`}><ExternalLink size={14} aria-hidden="true" />Ver pedido no Trello</a>}
-            </div>
-            {!!pedido.vinculos.length && <ul aria-label="Contatos vinculados manualmente" className="space-y-1">
-              {pedido.vinculos.map(({ cliente: contato }) => <li key={contato.id} className="flex items-center justify-between gap-2 text-xs">
-                <span>{contato.nome}</span>
-                <button type="button" disabled={salvando} onClick={() => void alterarVinculo(pedido.cartao, contato, true)}
-                  aria-label={`Desvincular ${contato.nome}`} className="rounded p-1 text-danger-ink hover:bg-surface-muted"><X size={15} /></button>
-              </li>)}
-            </ul>}
-            {editando === pedido.cartao && <div className="space-y-2">
-              <input type="search" aria-label="Buscar contato para vincular" placeholder="Buscar nome ou telefone" value={busca} maxLength={120}
-                onChange={event => setBusca(event.target.value)} disabled={salvando}
-                className="w-full rounded-lg border border-line bg-surface-muted p-2 text-sm" />
-              {termo.length >= 2 && (achados?.termo !== termo
-                ? <p role="status" className="text-xs text-muted">Buscando contatos…</p>
-                : achados.erro ? <p role="alert" className="text-xs text-danger-ink">Não foi possível buscar contatos.</p>
-                  : <ul className="max-h-40 divide-y divide-line overflow-y-auto">
-                    {achados.contatos.filter(contato => contato.id !== cliente.id && !pedido.vinculos.some(vinculo => vinculo.cliente.id === contato.id)).map(contato => <li key={contato.id}>
-                      <button type="button" disabled={salvando} onClick={() => void alterarVinculo(pedido.cartao, contato)}
-                        className="w-full rounded p-2 text-left text-sm hover:bg-surface-muted">
-                        {contato.nome}{contato.telefone && <span className="block text-xs text-muted">{exibirTelefone(contato.telefone)}</span>}
-                      </button>
-                    </li>)}
-                    {!achados.contatos.some(contato => contato.id !== cliente.id && !pedido.vinculos.some(vinculo => vinculo.cliente.id === contato.id))
-                      && <li className="text-xs text-muted">Nenhum outro contato disponível.</li>}
-                  </ul>)}
-            </div>}
-          </div>
-          </details>
-        </li>;
+          const conteudo = <>
+            <span className="block break-words text-sm font-semibold">{pedido.titulo}</span>
+            {pedido.resumo && <span className="block break-words text-sm text-muted">{pedido.resumo}</span>}
+            <time dateTime={pedido.criadoEm} className="block text-xs text-muted">{data.format(new Date(pedido.criadoEm))}</time>
+            {somenteBling ? <span className="block text-xs text-muted">Pedido do Bling</span>
+              : <ColunasPedido situacao={situacao} carregando={!situacoesAtuais} />}
+          </>;
+          return <li key={pedido.cartao} className={`relative ${situacao?.estado === 'andamento' ? 'bg-warning-soft' : ''}`}>
+            <div className={`space-y-1.5 px-3 py-2.5 ${somenteBling ? '' : 'pr-12'}`}>{conteudo}</div>
+            {!somenteBling && <>
+                <button type="button" aria-label={`Abrir cartão ${pedido.titulo}`} onClick={() => setCartaoEditando(pedido.cartao)}
+                  className="absolute inset-0 w-full hover:bg-foreground/5 focus-visible:outline focus-visible:-outline-offset-2" />
+                <a href={`https://trello.com/c/${encodeURIComponent(pedido.cartao)}`} target="_blank" rel="noreferrer"
+                  aria-label={`Abrir ${pedido.titulo} no Trello`} title="Abrir no Trello"
+                  className="absolute right-2 top-2 rounded-md p-2 text-secondary hover:bg-surface-muted hover:text-foreground">
+                  <ExternalLink size={15} aria-hidden="true" />
+                </a>
+              </>}
+          </li>;
         })}
       </ul>}
       {(pagina > 0 || atual?.mais) && <div className="flex justify-between gap-2 text-sm">

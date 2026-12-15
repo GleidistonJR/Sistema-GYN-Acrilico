@@ -242,6 +242,20 @@ export async function salvarColunaTrello(nome: string, id?: string, antes?: stri
   await atualizarQuadroDoMes();
 }
 
+export async function reordenarColunaTrello(id: string, antes?: string) {
+  const config = configQuadro();
+  const quadro = await quadroTrello(config);
+  const listas = await trello<Lista[]>(config, `/boards/${quadro}/lists?filter=open&fields=pos`);
+  if (!listas.some(lista => lista.id === id)) throw new Error('Coluna indisponível.');
+  const demais = listas.filter(lista => lista.id !== id).sort((a, b) => a.pos - b.pos);
+  const indice = antes ? demais.findIndex(lista => lista.id === antes) : demais.length;
+  if (indice < 0) throw new Error('A coluna de destino mudou. Tente novamente.');
+  const pos = indice === 0 ? 'top' : indice === demais.length ? 'bottom' : (demais[indice - 1].pos + demais[indice].pos) / 2;
+  await trello(config, `/lists/${id}`, { pos }, 'PUT');
+  invalidarQuadroTrello();
+  await atualizarQuadroDoMes();
+}
+
 export async function criarCartaoNoQuadroTrello(colunaId: string, titulo: string) {
   const config = configQuadro();
   const quadro = await quadroTrello(config);
@@ -255,6 +269,7 @@ export async function criarCartaoNoQuadroTrello(colunaId: string, titulo: string
 type Mudanca =
   | { tipo: 'editar'; titulo: string; descricao: string; tituloAnterior: string; descricaoAnterior: string }
   | { tipo: 'mover'; colunaId: string }
+  | { tipo: 'moverEspelho'; id: string; colunaId: string }
   | { tipo: 'arquivar' | 'reabrir' }
   | { tipo: 'comentar'; texto: string; autor: string }
   | { tipo: 'checklist'; titulo: string }
@@ -279,10 +294,15 @@ export async function alterarCartaoNoQuadroTrello(codigo: string, mudanca: Mudan
           && !mudanca.descricao.split(/\r?\n/).includes(linha))].join('\n'),
       }, 'PUT');
       break;
-    case 'mover': {
+    case 'mover':
+    case 'moverEspelho': {
       const destino = await trello<Lista & { idBoard: string }>(config, `/lists/${mudanca.colunaId}?fields=closed,idBoard`);
       if (destino.closed || destino.idBoard !== quadro) throw new Error('Coluna indisponível.');
-      await trello(config, base, { idList: mudanca.colunaId }, 'PUT');
+      if (mudanca.tipo === 'moverEspelho') {
+        const espelho = await trello<Cartao>(config, `/cards/${mudanca.id}?fields=idBoard,mirrorSourceId,closed`);
+        if (espelho.closed || espelho.idBoard !== quadro || espelho.mirrorSourceId !== cartao.id) throw new Error('Espelho indisponível.');
+        await trello(config, `/cards/${mudanca.id}`, { idList: mudanca.colunaId }, 'PUT');
+      } else await trello(config, base, { idList: mudanca.colunaId }, 'PUT');
       break;
     }
     case 'arquivar':

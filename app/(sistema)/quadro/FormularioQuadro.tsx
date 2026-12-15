@@ -5,11 +5,11 @@ import { useFormStatus } from 'react-dom';
 import { atualizarQuadro } from './actions';
 
 export function FormularioQuadro({ operacao, cartao, children, className, aoSalvar }: {
-  operacao: string; cartao?: string; children: ReactNode; className?: string; aoSalvar?: () => void;
+  operacao: string; cartao?: string; children: ReactNode; className?: string; aoSalvar?: (cartaoCriado?: string) => void;
 }) {
   const [estado, enviar] = useActionState(async (anterior: { erro?: string }, form: FormData) => {
     const resultado = await atualizarQuadro(anterior, form);
-    if (!resultado.erro) aoSalvar?.();
+    if (!resultado.erro) aoSalvar?.(resultado.cartaoCriado);
     return resultado;
   }, {});
   return <form action={enviar} className={className}>

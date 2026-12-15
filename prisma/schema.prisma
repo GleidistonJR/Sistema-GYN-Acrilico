@@ -201,6 +201,7 @@ model Ponto {
 }
 
 model User {
+  quadroColunasRecolhidas String[] @default([])
   clientesFixados String[] @default([])
   id        String   @id @default(uuid())
   email     String   @unique

@@ -1,20 +1,38 @@
 'use client';
 
 import { useRef, useState, useTransition, type ReactNode } from 'react';
-import { PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react';
-import { atualizarQuadro } from './actions';
+import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react';
+import { atualizarQuadro, lembrarColunaRecolhida } from './actions';
 import { FormularioQuadro, SalvarQuadro } from './FormularioQuadro';
 
-export function ColunaRecolhivel({ id, nome, quantidade, arquivo, children }: {
-  id: string; nome: string; quantidade: number; arquivo: boolean; children: ReactNode;
+export function ColunaRecolhivel({ id, nome, quantidade, arquivo, recolhidaInicial, children }: {
+  id: string; nome: string; quantidade: number; arquivo: boolean; recolhidaInicial: boolean; children: ReactNode;
 }) {
-  const [recolhida, setRecolhida] = useState(false);
+  const [recolhida, setRecolhida] = useState(recolhidaInicial);
+  const [ocupado, transicao] = useTransition();
+  const [erro, setErro] = useState('');
   const rotulo = `${recolhida ? 'Expandir' : 'Minimizar'} coluna ${nome}`;
   const Icone = recolhida ? PanelLeftOpen : PanelLeftClose;
-  return <section className={`flex max-h-full shrink-0 flex-col rounded-2xl border border-line bg-surface-muted ${arquivo ? 'mr-3' : ''} ${recolhida ? 'w-12' : 'w-[min(19rem,83vw)]'}`}>
+  return <section data-coluna-quadro={id} className={`flex max-h-full shrink-0 flex-col rounded-2xl border border-line bg-surface-muted data-[soltar=cartao]:border-info-ink data-[soltar=antes]:shadow-[-4px_0_var(--color-info-ink)] data-[soltar=depois]:shadow-[4px_0_var(--color-info-ink)] ${arquivo ? 'mr-3' : ''} ${recolhida ? 'w-12' : 'w-[min(19rem,83vw)]'}`}>
     <header className={`flex shrink-0 gap-2 ${recolhida ? 'flex-col items-center px-1 py-2' : 'items-center justify-between px-3 py-2'}`}>
+      {!arquivo && <button type="button" draggable data-arrastar-coluna={id}
+        aria-label={`Reordenar coluna ${nome}`} title="Arraste ou use as setas para reordenar"
+        className="grid size-7 shrink-0 cursor-grab place-items-center rounded text-muted hover:bg-surface hover:text-foreground active:cursor-grabbing">
+        <GripVertical size={16} aria-hidden="true" />
+      </button>}
       <button type="button" aria-label={rotulo} title={rotulo} aria-expanded={!recolhida} aria-controls={`conteudo-${id}`}
-        onClick={() => setRecolhida(atual => !atual)}
+        aria-disabled={ocupado} onClick={() => {
+          if (ocupado) return;
+          const proximo = !recolhida;
+          setRecolhida(proximo);
+          setErro('');
+          transicao(async () => {
+            try {
+              const resultado = await lembrarColunaRecolhida(id, proximo);
+              if (resultado.erro) setErro(resultado.erro);
+            } catch { setErro('Não foi possível guardar a preferência da coluna.'); }
+          });
+        }}
         className={`grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-surface hover:text-foreground ${recolhida ? '' : 'order-last'}`}>
         <Icone size={17} aria-hidden="true" />
       </button>
@@ -22,6 +40,7 @@ export function ColunaRecolhivel({ id, nome, quantidade, arquivo, children }: {
         : arquivo ? <h2 className="min-w-0 flex-1 break-words font-bold">{nome}</h2> : <NomeColuna id={id} nome={nome} />}
       <span className="text-xs text-muted">{quantidade}</span>
     </header>
+    {erro && <p role="alert" className="px-1 pb-1 break-words text-xs text-danger-ink">{erro}</p>}
     <div id={`conteudo-${id}`} className={recolhida ? 'hidden' : 'flex min-h-0 flex-col px-3 pb-3'}>
       {children}
     </div>

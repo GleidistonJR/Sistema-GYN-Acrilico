@@ -3,7 +3,8 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
-export default function CartaoQuadroModal({ codigo, fechar }: { codigo: string; fechar: () => void }) {
+export default function CartaoQuadroModal({ codigo, cartao, fechar }: ({ codigo: string; cartao?: never } | { codigo?: never; cartao: string })
+  & { fechar: () => void }) {
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialogo = modal.current;
@@ -16,6 +17,7 @@ export default function CartaoQuadroModal({ codigo, fechar }: { codigo: string; 
       <h2 id="titulo-cartao-quadro" className="font-semibold">Cartão do quadro</h2>
       <button type="button" aria-label="Fechar cartão" onClick={fechar} className="rounded-lg p-2 hover:bg-surface-muted"><X size={18} /></button>
     </header>
-    <iframe title="Editor do cartão" className="block h-[83dvh] w-full" src={`/quadro/origem/${encodeURIComponent(codigo)}`} />
+    <iframe title="Editor do cartão" className="block h-[83dvh] w-full"
+      src={cartao ? `/quadro/cartao/${encodeURIComponent(cartao)}?modal=1` : `/quadro/origem/${encodeURIComponent(codigo!)}`} />
   </dialog>;
 }

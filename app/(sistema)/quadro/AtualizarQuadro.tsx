@@ -7,7 +7,8 @@ export default function AtualizarQuadro() {
   const router = useRouter();
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !document.activeElement?.matches('input, textarea, select')) router.refresh();
+      if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]')
+        && !document.activeElement?.matches('input, textarea, select')) router.refresh();
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [router]);

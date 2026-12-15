@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "quadroColunasRecolhidas" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

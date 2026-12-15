@@ -2,12 +2,11 @@
 
 import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
-import { redirect } from 'next/navigation';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { coresEtiquetasQuadro, idQuadro } from '@/lib/quadro';
-import { alterarCartaoNoQuadroTrello, criarCartaoNoQuadroTrello, quadroTrelloAtivo, salvarColunaTrello } from '@/lib/integracoes/quadroTrello';
+import { alterarCartaoNoQuadroTrello, criarCartaoNoQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello } from '@/lib/integracoes/quadroTrello';
 
 function campo(form: FormData, chave: string, limite: number, opcional = false) {
   const bruto = form.get(chave);
@@ -22,7 +21,27 @@ function identificador(form: FormData, chave: string) {
   return valor;
 }
 
-export async function atualizarQuadro(_anterior: { erro?: string }, form: FormData): Promise<{ erro?: string }> {
+export async function lembrarColunaRecolhida(id: string, recolhida: boolean) {
+  const usuario = await exigirUsuario(PERFIS_QUADRO);
+  if (!idQuadro(id) || typeof recolhida !== 'boolean') return { erro: 'Coluna inválida.' };
+  try {
+    if (recolhida) {
+      await prisma.$executeRaw`
+        UPDATE "User" SET "quadroColunasRecolhidas" = array_append("quadroColunasRecolhidas", ${id})
+        WHERE id = ${usuario.id} AND NOT (${id} = ANY("quadroColunasRecolhidas"))
+          AND EXISTS (SELECT 1 FROM "QuadroColuna" WHERE id = ${id}::uuid)
+      `;
+    } else await prisma.$executeRaw`
+      UPDATE "User" SET "quadroColunasRecolhidas" = array_remove("quadroColunasRecolhidas", ${id})
+      WHERE id = ${usuario.id} AND ${id} = ANY("quadroColunasRecolhidas")
+    `;
+    return {};
+  } catch {
+    return { erro: 'Não foi possível guardar a preferência da coluna.' };
+  }
+}
+
+export async function atualizarQuadro(_anterior: { erro?: string }, form: FormData): Promise<{ erro?: string; cartaoCriado?: string }> {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
   const operacao = form.get('operacao');
   let cartaoId: string | undefined;
@@ -47,6 +66,31 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         const posicao = referencia?.posicao ?? ((await tx.quadroColuna.aggregate({ _max: { posicao: true } }))._max.posicao ?? -1) + 1;
         if (referencia) await tx.quadroColuna.updateMany({ where: { posicao: { gte: posicao } }, data: { posicao: { increment: 1 } } });
         await tx.quadroColuna.create({ data: { nome, posicao } });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } else if (operacao === 'reordenarColuna') {
+      const id = identificador(form, 'coluna');
+      const antes = form.has('antes') ? identificador(form, 'antes') : undefined;
+      if (id === antes) return {};
+      if (quadroTrelloAtivo()) {
+        const registros = await prisma.quadroColuna.findMany({
+          where: { id: { in: antes ? [id, antes] : [id] }, arquivada: false }, select: { id: true, origemTrello: true },
+        });
+        const origem = registros.find(coluna => coluna.id === id)?.origemTrello;
+        const destino = registros.find(coluna => coluna.id === antes)?.origemTrello;
+        if (!origem || (antes && !destino)) throw new Error('Coluna sem vínculo com o Trello.');
+        await reordenarColunaTrello(origem, destino ?? undefined);
+      } else await prisma.$transaction(async tx => {
+        const colunas = await tx.quadroColuna.findMany({ where: { arquivada: false },
+          orderBy: [{ posicao: 'asc' }, { criadaEm: 'asc' }, { id: 'asc' }], select: { id: true, posicao: true } });
+        const movida = colunas.find(coluna => coluna.id === id);
+        if (!movida) throw new Error('Coluna indisponível.');
+        const demais = colunas.filter(coluna => coluna.id !== id);
+        const posicao = antes ? demais.findIndex(coluna => coluna.id === antes) : demais.length;
+        if (posicao < 0) throw new Error('A coluna de destino mudou. Tente novamente.');
+        demais.splice(posicao, 0, movida);
+        for (const [index, coluna] of demais.entries()) {
+          if (coluna.posicao !== index) await tx.quadroColuna.update({ where: { id: coluna.id }, data: { posicao: index } });
+        }
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } else if (operacao === 'criar') {
       const titulo = campo(form, 'título', 160);
@@ -79,8 +123,20 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             break;
           case 'mover': {
             const colunaId = identificador(form, 'coluna');
+            if (!await tx.quadroColuna.findFirst({ where: { id: colunaId, arquivada: false }, select: { id: true } })) throw new Error('Coluna indisponível.');
             await tx.quadroEspelho.deleteMany({ where: { cartaoId: id, colunaId } });
             await tx.quadroCartao.update({ where: { id }, data: { colunaId } });
+            break;
+          }
+          case 'moverEspelho': {
+            const colunaId = identificador(form, 'coluna');
+            const anterior = identificador(form, 'origem');
+            const destinos = await tx.quadroColuna.findFirst({ where: { id: colunaId, arquivada: false }, select: { id: true } });
+            if (!destinos || colunaId === cartao.colunaId || await tx.quadroEspelho.findUnique({
+              where: { cartaoId_colunaId: { cartaoId: id, colunaId } }, select: { cartaoId: true },
+            })) throw new Error('A nova coluna está indisponível ou já contém este cartão.');
+            const alterado = await tx.quadroEspelho.updateMany({ where: { cartaoId: id, colunaId: anterior }, data: { colunaId } });
+            if (!alterado.count) throw new Error('Espelho indisponível.');
             break;
           }
           case 'espelhar': {
@@ -138,8 +194,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
   }
   revalidatePath('/quadro');
   if (cartaoId) revalidatePath(`/quadro/cartao/${cartaoId}`);
-  if (abrir) redirect(`/quadro/cartao/${cartaoId}`);
-  return {};
+  return abrir ? { cartaoCriado: cartaoId } : {};
 }
 
 async function atualizarVinculado(form: FormData, cartaoId: string, origem: string, autor: string) {
@@ -149,10 +204,23 @@ async function atualizarVinculado(form: FormData, cartaoId: string, origem: stri
       await alterarCartaoNoQuadroTrello(origem, { tipo, titulo: campo(form, 'título', 160), descricao: campo(form, 'descrição', 16000, true),
         tituloAnterior: String(form.get('tituloAnterior') ?? ''), descricaoAnterior: String(form.get('descricaoAnterior') ?? '') });
       break;
-    case 'mover': {
-      const coluna = await prisma.quadroColuna.findUnique({ where: { id: identificador(form, 'coluna') }, select: { origemTrello: true } });
+    case 'mover':
+    case 'moverEspelho': {
+      const colunaId = identificador(form, 'coluna');
+      const coluna = await prisma.quadroColuna.findFirst({ where: { id: colunaId, arquivada: false }, select: { origemTrello: true } });
       if (!coluna?.origemTrello) throw new Error('Coluna sem vínculo com o Trello.');
-      await alterarCartaoNoQuadroTrello(origem, { tipo, colunaId: coluna.origemTrello });
+      if (tipo === 'moverEspelho') {
+        const [espelho, atual, duplicado] = await Promise.all([
+          prisma.quadroEspelho.findUnique({
+            where: { cartaoId_colunaId: { cartaoId, colunaId: identificador(form, 'origem') } }, select: { origemTrello: true },
+          }),
+          prisma.quadroCartao.findUnique({ where: { id: cartaoId }, select: { colunaId: true } }),
+          prisma.quadroEspelho.findUnique({ where: { cartaoId_colunaId: { cartaoId, colunaId } }, select: { cartaoId: true } }),
+        ]);
+        if (!espelho?.origemTrello || !atual || atual.colunaId === colunaId || duplicado) throw new Error('O espelho está indisponível ou a coluna já contém este cartão.');
+        await alterarCartaoNoQuadroTrello(origem, { tipo, id: espelho.origemTrello, colunaId: coluna.origemTrello });
+        await prisma.quadroEspelho.updateMany({ where: { origemTrello: espelho.origemTrello }, data: { colunaId } });
+      } else await alterarCartaoNoQuadroTrello(origem, { tipo, colunaId: coluna.origemTrello });
       break;
     }
     case 'arquivar':
