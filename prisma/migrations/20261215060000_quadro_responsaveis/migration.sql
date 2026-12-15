@@ -1,0 +1,1 @@
+ALTER TABLE "QuadroCartao" ADD COLUMN "responsavelIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

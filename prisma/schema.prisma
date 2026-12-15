@@ -23,6 +23,7 @@ model QuadroCartao {
   criadoPor   String?            @db.VarChar(160)
   autorRegistradoNoQuadro Boolean  @default(false)
   responsaveisTrello String[]    @default([])
+  responsavelIds String[]        @default([])
   entregaEm   DateTime?
   arquivadoEm DateTime?
   origemTrello String?           @unique @db.VarChar(24)

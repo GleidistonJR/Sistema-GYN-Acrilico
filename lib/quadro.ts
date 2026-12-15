@@ -1,5 +1,11 @@
 export const LIMITE_ANEXO_QUADRO = 10 * 1024 * 1024;
 
+export type ResponsavelQuadro = { id: string; nome: string };
+
+export function nomeResponsavelQuadro(nome: string, abreviar: boolean) {
+  return abreviar ? nome.split(/\s+/, 1)[0] : nome;
+}
+
 export const ordensColunaQuadro = {
   recentes: 'Data de criação (mais recentes primeiro)',
   antigos: 'Data de criação (mais antigos primeiro)',

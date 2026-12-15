@@ -6,7 +6,7 @@ import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { coresEtiquetasQuadro, idQuadro, ordemColunaQuadro } from '@/lib/quadro';
-import { alterarCartaoNoQuadroTrello, criarCartaoNoQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
+import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCartaoNoQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
 
 function campo(form: FormData, chave: string, limite: number, opcional = false) {
   const bruto = form.get(chave);
@@ -55,6 +55,43 @@ export async function ordenarColunaQuadro(id: string, ordem: string) {
     return {};
   } catch {
     return { erro: 'Não foi possível guardar a ordem da coluna.' };
+  }
+}
+
+export async function alterarResponsavelQuadro(id: string, membro: string, adicionar: boolean): Promise<{ erro?: string }> {
+  await exigirUsuario(PERFIS_QUADRO);
+  if (!idQuadro(id) || typeof membro !== 'string' || !membro || membro.length > 160 || typeof adicionar !== 'boolean') {
+    return { erro: 'Confira o responsável selecionado.' };
+  }
+  try {
+    const cartao = await prisma.quadroCartao.findUnique({ where: { id }, select: { origemTrello: true, arquivadoEm: true } });
+    if (!cartao || cartao.arquivadoEm) return { erro: 'Cartão indisponível para edição.' };
+    if (cartao.origemTrello && !quadroTrelloAtivo()) return { erro: 'A integração com o Trello está indisponível.' };
+    if (cartao.origemTrello) await alterarResponsavelQuadroTrello(cartao.origemTrello, membro, adicionar);
+    else await prisma.$transaction(async tx => {
+      const [atual] = await tx.$queryRaw<{ responsavelIds: string[]; arquivadoEm: Date | null }[]>`
+        SELECT "responsavelIds", "arquivadoEm" FROM "QuadroCartao"
+        WHERE id = ${id}::uuid AND "origemTrello" IS NULL FOR UPDATE
+      `;
+      if (!atual || atual.arquivadoEm) throw new Error('Cartão indisponível para edição.');
+      const ids = new Set(atual.responsavelIds);
+      if (adicionar) {
+        const disponivel = await tx.user.findFirst({ where: { id: membro, role: { in: [...PERFIS_QUADRO] } }, select: { id: true } });
+        if (!disponivel) throw new Error('Responsável indisponível.');
+        ids.add(membro);
+      } else ids.delete(membro);
+      const usuarios = await tx.user.findMany({ where: { id: { in: [...ids] } },
+        select: { id: true, apelido: true, email: true, colaborador: { select: { nome: true } } } });
+      const selecionados = usuarios.map(u => ({ id: u.id, nome: u.colaborador?.nome || u.apelido || u.email }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      await tx.quadroCartao.update({ where: { id },
+        data: { responsavelIds: selecionados.map(u => u.id), responsaveisTrello: selecionados.map(u => u.nome) } });
+    });
+    revalidatePath('/quadro');
+    revalidatePath(`/quadro/cartao/${id}`);
+    return {};
+  } catch {
+    return { erro: 'Não foi possível atualizar os responsáveis. Atualize o cartão e tente novamente.' };
   }
 }
 
@@ -138,13 +175,12 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
     } else if (operacao === 'criar') {
       const titulo = campo(form, 'título', 160);
       const colunaId = identificador(form, 'coluna');
-      const criadoPor = (usuario.colaborador?.nome || usuario.apelido || usuario.email).slice(0, 160);
       if (quadroTrelloAtivo()) {
         const coluna = await prisma.quadroColuna.findUniqueOrThrow({ where: { id: colunaId }, select: { origemTrello: true } });
         if (!coluna.origemTrello) throw new Error('Coluna sem vínculo com o Trello.');
-        cartaoId = await criarCartaoNoQuadroTrello(coluna.origemTrello, titulo, criadoPor);
+        cartaoId = await criarCartaoNoQuadroTrello(coluna.origemTrello, titulo);
       } else {
-        cartaoId = (await prisma.quadroCartao.create({ data: { titulo, colunaId, criadoPor, autorRegistradoNoQuadro: true }, select: { id: true } })).id;
+        cartaoId = (await prisma.quadroCartao.create({ data: { titulo, colunaId }, select: { id: true } })).id;
       }
       abrir = true;
     } else {

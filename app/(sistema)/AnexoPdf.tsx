@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Eye, FileText } from 'lucide-react';
 import { useCliqueForaModal } from '@/lib/useCliqueForaModal';
 import CartaoArquivo from './CartaoArquivo';
 import BaixarAnexo from './BaixarAnexo';
@@ -40,8 +40,8 @@ function PaginaPdf({ documento, numero, tamanho }: { documento: PDFDocumentProxy
   </>;
 }
 
-export default function AnexoPdf({ url, nome, urlVisualizacao = url, sobDemanda = false, tamanho, downloadDireto }: {
-  url: string; nome: string; urlVisualizacao?: string; sobDemanda?: boolean; tamanho?: number | null; downloadDireto?: boolean;
+export default function AnexoPdf({ url, nome, urlVisualizacao = url, sobDemanda = false, tamanho, downloadDireto, compacto }: {
+  url: string; nome: string; urlVisualizacao?: string; sobDemanda?: boolean; tamanho?: number | null; downloadDireto?: boolean; compacto?: boolean;
 }) {
   const cartao = useRef<HTMLDivElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
@@ -95,8 +95,18 @@ export default function AnexoPdf({ url, nome, urlVisualizacao = url, sobDemanda 
     modal.current?.showModal();
   }
 
-  return <div ref={cartao} className="mb-2 max-w-sm">
-    {sobDemanda ? <CartaoArquivo nome={nome} formato="PDF" tamanho={tamanho} acao="Abrir" onClick={abrir} />
+  return <div ref={cartao} className={compacto ? 'flex min-w-0 flex-1 items-center gap-2' : 'mb-2 max-w-sm'}>
+    {compacto ? <>
+      <button type="button" onClick={abrir} aria-label={`Abrir prévia de ${nome}`}
+        className="grid h-14 w-16 shrink-0 place-items-center overflow-hidden rounded border border-line bg-surface-soft text-muted hover:text-info-ink">
+        {documento ? <PaginaPdf documento={documento} numero={1} tamanho={52} /> : <FileText size={20} aria-hidden="true" />}
+      </button>
+      <span className="min-w-0 flex-1 break-words text-sm">{nome}</span>
+      <button type="button" onClick={abrir} aria-label={`Visualizar ${nome}`} title="Visualizar"
+        className="grid size-9 shrink-0 place-items-center rounded-md text-info-ink hover:bg-info-soft">
+        <Eye size={17} aria-hidden="true" />
+      </button>
+    </> : sobDemanda ? <CartaoArquivo nome={nome} formato="PDF" tamanho={tamanho} acao="Abrir" onClick={abrir} />
       : <button type="button" onClick={abrir} className="block w-52 max-w-full overflow-hidden rounded-lg border border-foreground/15 bg-surface text-left">
         {documento && <PaginaPdf documento={documento} numero={1} tamanho={300} />}
         <span className="block break-words px-3 py-2 text-sm font-semibold">{nome}</span>
@@ -115,7 +125,9 @@ export default function AnexoPdf({ url, nome, urlVisualizacao = url, sobDemanda 
       <div className="flex max-h-[92dvh] flex-col">
         <header className="flex flex-wrap items-center gap-3 border-b border-foreground/15 px-4 py-3">
           <p className="min-w-0 flex-1 break-all text-sm font-semibold">{nome}</p>
-          {sobDemanda ? <BaixarAnexo url={url} nome={nome} rotulo="Baixar PDF" direto={downloadDireto} /> : <a href={`${url}${url.includes('?') ? '&' : '?'}baixar=1`} target="_blank" rel="noopener noreferrer"
+          {compacto ? <a href={url} download className="inline-flex items-center gap-1.5 text-sm underline">
+            <Download size={16} aria-hidden="true" /> Baixar PDF
+          </a> : sobDemanda ? <BaixarAnexo url={url} nome={nome} rotulo="Baixar PDF" direto={downloadDireto} /> : <a href={`${url}${url.includes('?') ? '&' : '?'}baixar=1`} target="_blank" rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-sm underline">
             <Download size={16} aria-hidden="true" />
             Baixar PDF

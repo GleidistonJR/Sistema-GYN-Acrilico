@@ -1,7 +1,9 @@
 'use client';
 
 import { useFormStatus } from 'react-dom';
-import { LoaderCircle, Trash2 } from 'lucide-react';
+import { Check, LoaderCircle, Trash2 } from 'lucide-react';
+import { useRef } from 'react';
+import BuscaOpcoesQuadro from './BuscaOpcoesQuadro';
 
 export function MarcarItemQuadro({ titulo, concluido, somenteLeitura = false }: {
   titulo: string; concluido: boolean; somenteLeitura?: boolean;
@@ -25,14 +27,33 @@ export function LixeiraQuadro({ rotulo }: { rotulo: string }) {
   </button>;
 }
 
-export function SelecionarColunaQuadro({ atual, opcoes, className }: {
-  atual: string; opcoes: { id: string; nome: string }[]; className: string;
+export function SelecionarColunaQuadro({ atual, opcoes }: {
+  atual: string; opcoes: { id: string; nome: string }[];
 }) {
   const { pending, data } = useFormStatus();
+  const campo = useRef<HTMLInputElement>(null);
   const destino = data?.get('coluna');
-  return <select name="coluna" aria-label="Coluna do cartão original" aria-busy={pending} disabled={pending}
-    value={typeof destino === 'string' ? destino : atual} className={className}
-    onChange={evento => evento.currentTarget.form?.requestSubmit()}>
-    {opcoes.map(coluna => <option key={coluna.id} value={coluna.id}>{coluna.nome}</option>)}
-  </select>;
+  const selecionada = typeof destino === 'string' ? destino : atual;
+  return <div aria-busy={pending}>
+    <input ref={campo} type="hidden" name="coluna" defaultValue={atual} />
+    <BuscaOpcoesQuadro rotulo="Pesquisar coluna do cartão"
+      resumo={opcoes.find(coluna => coluna.id === selecionada)?.nome} desativado={pending}>
+      {(corresponde, fechar) => {
+        const resultados = opcoes.filter(coluna => corresponde(coluna.nome));
+        return resultados.length ? resultados.map(coluna => <button key={coluna.id} type="button"
+          aria-current={coluna.id === atual ? 'true' : undefined}
+          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-surface-muted"
+          onClick={() => {
+            const entrada = campo.current;
+            if (entrada && coluna.id !== atual) {
+              entrada.value = coluna.id;
+              entrada.form?.requestSubmit();
+            }
+            fechar();
+          }}>
+          {coluna.nome}{coluna.id === atual && <Check size={15} className="text-info-ink" aria-hidden="true" />}
+        </button>) : <p className="px-2 py-1 text-sm text-muted">Nenhuma coluna encontrada.</p>;
+      }}
+    </BuscaOpcoesQuadro>
+  </div>;
 }

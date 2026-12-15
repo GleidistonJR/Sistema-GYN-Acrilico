@@ -6,7 +6,7 @@ import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { ColunaRecolhivel, InserirColuna } from './ControlesColuna';
-import { corEtiquetaQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { corEtiquetaQuadro, nomeResponsavelQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { atualizarQuadroDoMes, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import AtualizarQuadro from './AtualizarQuadro';
 import BuscaQuadro from './BuscaQuadro';
@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: 'Quadro interno' };
 const campo = 'rounded-lg border border-line bg-surface px-3 py-2 text-sm text-foreground';
 const compararTitulos = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 const resumo = {
-  id: true, titulo: true, criadoEm: true, criadoPor: true, responsaveisTrello: true, entregaEm: true,
+  id: true, titulo: true, criadoEm: true, responsaveisTrello: true, entregaEm: true,
   coluna: { select: { nome: true } },
   etiquetas: { select: { id: true, nome: true, cor: true }, orderBy: { nome: 'asc' } },
   _count: { select: { comentarios: true, anexos: true, checklist: true } },
@@ -91,17 +91,17 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
             {itens.map(({ cartao, espelho }) => <li key={cartao.id}>
               <CartaoNoQuadro id={cartao.id} coluna={coluna.id} espelho={espelho} arquivado={arquivo}>
                 <p className="break-words text-sm font-semibold">{cartao.titulo}</p>
-                {(cartao.criadoPor || cartao.responsaveisTrello.length > 0 || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                {(cartao.responsaveisTrello.length > 0 || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                   {cartao.entregaEm && <span className="inline-flex items-center gap-1 rounded bg-info-soft px-1.5 py-0.5 text-info-ink">
                     <CalendarDays size={13} aria-hidden="true" />
                     <span className="sr-only">Entrega em </span>
                     <time dateTime={cartao.entregaEm.toISOString()}>{rotuloEntregaQuadro.format(cartao.entregaEm)}</time>
                   </span>}
-                  {(cartao.criadoPor || cartao.responsaveisTrello.length > 0) && <span className="inline-flex min-w-0 items-center gap-1"
-                    title={cartao.criadoPor ? 'Criado por' : 'Responsáveis no Trello'}>
+                  {cartao.responsaveisTrello.length > 0 && <span className="inline-flex min-w-0 items-center gap-1"
+                    title={cartao.responsaveisTrello.join(', ')}>
                     <UserRound size={13} className="shrink-0" aria-hidden="true" />
-                    <span className="break-words"><span className="sr-only">{cartao.criadoPor ? 'Criado por ' : 'Responsáveis no Trello '}</span>
-                      {cartao.criadoPor ?? cartao.responsaveisTrello.join(', ')}</span>
+                    <span className="break-words"><span className="sr-only">Responsáveis </span>
+                      {cartao.responsaveisTrello.map(nome => nomeResponsavelQuadro(nome, cartao.responsaveisTrello.length > 1)).join(', ')}</span>
                   </span>}
                 </div>}
                 {!!cartao.etiquetas.length && <ul aria-label="Etiquetas" className="mt-2 flex flex-wrap gap-1">
