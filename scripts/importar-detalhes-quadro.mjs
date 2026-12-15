@@ -17,11 +17,12 @@ const reserva = 6 * 1024 ** 3;
 const headers = { Authorization: `OAuth oauth_consumer_key="${TRELLO_API_KEY}", oauth_token="${TRELLO_TOKEN}"` };
 const dataId = id => new Date(parseInt(id.slice(0, 8), 16) * 1000);
 
-async function obter(caminho, arquivo = false) {
+async function obter(caminho, arquivo = false, bytes = 0) {
   for (let tentativa = 0; ; tentativa++) {
     let resposta;
     try {
-      resposta = await fetch(api + '/1' + caminho, { headers, signal: AbortSignal.timeout(arquivo ? 180_000 : 30_000) });
+      const tempo = arquivo ? Math.max(180_000, Math.ceil(bytes / (96 * 1024)) * 1000 + 60_000) : 30_000;
+      resposta = await fetch(api + '/1' + caminho, { headers, signal: AbortSignal.timeout(tempo) });
       if (resposta.ok) return arquivo ? resposta : await resposta.json();
       if (resposta.status !== 429 && resposta.status < 500) {
         const dados = await resposta.json().catch(() => null);
@@ -220,7 +221,7 @@ async function baixar() {
       const destino = join(pasta, anexo.id);
       const temporario = destino + '.importando';
       try {
-        const resposta = await obter(caminhoAnexo(cartao, anexo.origemTrello, anexo.arquivoOrigem), true);
+        const resposta = await obter(caminhoAnexo(cartao, anexo.origemTrello, anexo.arquivoOrigem), true, anexo.bytes);
         await pipeline(Readable.fromWeb(resposta.body), createWriteStream(temporario, { mode: 0o600 }));
         const { size } = await stat(temporario);
         if (!size || (anexo.bytes && anexo.bytes !== size)) {
