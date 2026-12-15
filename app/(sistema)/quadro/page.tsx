@@ -11,12 +11,13 @@ import { atualizarQuadroDoMes, quadroTrelloAtivo } from '@/lib/integracoes/quadr
 import AtualizarQuadro from './AtualizarQuadro';
 import BuscaQuadro from './BuscaQuadro';
 import InteracoesQuadro, { AreaQuadro, CartaoNoQuadro, CriarCartaoNoQuadro } from './InteracoesQuadro';
+import { responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
 
 export const metadata: Metadata = { title: 'Quadro interno' };
 const campo = 'rounded-lg border border-line bg-surface px-3 py-2 text-sm text-foreground';
 const compararTitulos = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 const resumo = {
-  id: true, titulo: true, criadoEm: true, responsaveisTrello: true, entregaEm: true,
+  id: true, titulo: true, criadoEm: true, responsaveisSistema: true, responsavelIds: true, responsaveisTrello: true, entregaEm: true,
   coluna: { select: { nome: true } },
   etiquetas: { select: { id: true, nome: true, cor: true }, orderBy: { nome: 'asc' } },
   _count: { select: { comentarios: true, anexos: true, checklist: true } },
@@ -44,6 +45,10 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
   ]);
   const recolhidas = new Set(preferencias?.quadroColunasRecolhidas);
   const ordens = preferencias?.quadroOrdenacaoColunas;
+  const pessoas = await responsaveisSistemaQuadro([...new Set(colunas.flatMap(coluna => [
+    ...coluna.cartoes.flatMap(cartao => cartao.responsaveisSistema),
+    ...coluna.espelhos.flatMap(({ cartao }) => cartao.responsaveisSistema),
+  ]))]);
 
   return <section data-quadro className="flex h-full min-h-0 w-full min-w-0 flex-col px-2 pt-3 sm:px-4">
     <InteracoesQuadro>
@@ -88,20 +93,22 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
           <ColunaRecolhivel id={coluna.id} nome={coluna.nome} ordem={ordem} quantidade={itens.length} arquivo={arquivo} recolhidaInicial={recolhidas.has(coluna.id)}>
           <ul aria-label={`Cartões em ${coluna.nome}`} tabIndex={itens.length ? 0 : undefined}
             className="min-h-0 space-y-2 overflow-y-auto overscroll-y-contain">
-            {itens.map(({ cartao, espelho }) => <li key={cartao.id}>
+            {itens.map(({ cartao, espelho }) => {
+              const responsaveis = responsaveisVisiveisQuadro(cartao, pessoas);
+              return <li key={cartao.id}>
               <CartaoNoQuadro id={cartao.id} coluna={coluna.id} espelho={espelho} arquivado={arquivo}>
                 <p className="break-words text-sm font-semibold">{cartao.titulo}</p>
-                {(cartao.responsaveisTrello.length > 0 || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                {(responsaveis.length > 0 || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                   {cartao.entregaEm && <span className="inline-flex items-center gap-1 rounded bg-info-soft px-1.5 py-0.5 text-info-ink">
                     <CalendarDays size={13} aria-hidden="true" />
                     <span className="sr-only">Entrega em </span>
                     <time dateTime={cartao.entregaEm.toISOString()}>{rotuloEntregaQuadro.format(cartao.entregaEm)}</time>
                   </span>}
-                  {cartao.responsaveisTrello.length > 0 && <span className="inline-flex min-w-0 items-center gap-1"
-                    title={cartao.responsaveisTrello.join(', ')}>
+                  {responsaveis.length > 0 && <span className="inline-flex min-w-0 items-center gap-1"
+                    title={responsaveis.map(pessoa => pessoa.nome).join(', ')}>
                     <UserRound size={13} className="shrink-0" aria-hidden="true" />
                     <span className="break-words"><span className="sr-only">Responsáveis </span>
-                      {cartao.responsaveisTrello.map(nome => nomeResponsavelQuadro(nome, cartao.responsaveisTrello.length > 1)).join(', ')}</span>
+                      {responsaveis.map(pessoa => nomeResponsavelQuadro(pessoa.nome, responsaveis.length > 1)).join(', ')}</span>
                   </span>}
                 </div>}
                 {!!cartao.etiquetas.length && <ul aria-label="Etiquetas" className="mt-2 flex flex-wrap gap-1">
@@ -115,7 +122,8 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
                   {cartao._count.anexos > 0 && <span className="flex items-center gap-1"><Paperclip size={13} aria-hidden="true" />{cartao._count.anexos} anexos</span>}
                 </div>}
               </CartaoNoQuadro>
-            </li>)}
+              </li>;
+            })}
           </ul>
           {!itens.length && <p className="px-1 py-2 text-sm text-muted">Nenhum cartão.</p>}
           {!arquivo && <CriarCartaoNoQuadro coluna={coluna.id} nome={coluna.nome} campo={campo} />}

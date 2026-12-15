@@ -32,7 +32,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
   const verificacao = createHmac('sha256', config.chave).update(JSON.stringify(venda)).digest('hex');
   const envio = await prisma.envioVenda.upsert({
     where: { id: venda.id },
-    create: { id: venda.id, usuarioId, verificacao, carga: criptografar(venda) },
+    create: { id: venda.id, usuarioId, verificacao, carga: criptografar(venda), atribuirResponsavelQuadro: true },
     update: {},
   });
   if (envio.usuarioId !== usuarioId) return { status: 404, erro: 'Envio não encontrado.' };

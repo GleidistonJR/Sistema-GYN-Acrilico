@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CalendarDays, CheckSquare, MessageSquare, Paperclip } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
-import { PERFIS_QUADRO } from '@/lib/permissoes';
+import { PERFIS_ATENDIMENTO, PERFIS_QUADRO, permite } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { dataEntregaQuadro, idQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { FormularioQuadro, SalvarQuadro } from '../../FormularioQuadro';
@@ -11,8 +11,10 @@ import AnexosCartao from '../../AnexosCartao';
 import ResponsaveisCartao from '../../ResponsaveisCartao';
 import EtiquetasCartao from '../../EtiquetasCartao';
 import { LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro } from '../../ControlesCartao';
-import { atualizarDetalhesQuadroTrello, listarMembrosQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
-import { ArquivarCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
+import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
+import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
+import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
+import { ArquivarCartao, ContatosCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
 
 const campo = 'w-full rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
 const secao = 'min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5';
@@ -21,7 +23,7 @@ const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: '
 export default async function CartaoQuadro({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ comentarios?: string; modal?: string }>;
 }) {
-  await exigirUsuario(PERFIS_QUADRO);
+  const usuario = await exigirUsuario(PERFIS_QUADRO);
   const { id } = await params;
   if (!idQuadro(id)) notFound();
   const consulta = await searchParams;
@@ -45,12 +47,14 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const arquivado = Boolean(cartao.arquivadoEm);
   const somenteLeitura = arquivado || falhaTrello;
   const membrosEditaveis = !somenteLeitura && (!cartao.origemTrello || Boolean(origem));
-  const disponiveis = !membrosEditaveis ? null : origem ? await listarMembrosQuadroTrello().catch(() => null)
-    : (await prisma.user.findMany({ where: { role: { in: [...PERFIS_QUADRO] } },
-      select: { id: true, apelido: true, email: true, colaborador: { select: { nome: true } } } }))
-      .map(u => ({ id: u.id, nome: u.colaborador?.nome || u.apelido || u.email }))
-      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  const responsaveis = cartao.responsaveisTrello.map((nome, i) => ({ id: cartao.responsavelIds[i] ?? `cache-${i}`, nome }));
+  const [vendedores, locais, contatos] = await Promise.all([
+    membrosEditaveis ? listarVendedoresQuadro() : [],
+    responsaveisSistemaQuadro(cartao.responsaveisSistema),
+    permite(PERFIS_ATENDIMENTO, usuario.role) ? contatosDoCartao(cartao) : [],
+  ]);
+  const responsaveis = responsaveisVisiveisQuadro(cartao, locais);
+  const disponiveis = vendedores.filter(vendedor => !responsaveis.some(item => item.id === vendedor.id)
+    && !membroDoVendedor(vendedor, responsaveis.filter(item => !item.id.startsWith('sistema:'))));
   const concluidos = cartao.checklist.filter(item => item.concluido).length;
   const destinos = colunas.filter(coluna => coluna.id !== cartao.colunaId);
   const espelhavel = destinos.filter(coluna => !cartao.espelhos.some(espelho => espelho.colunaId === coluna.id));
@@ -64,9 +68,12 @@ export default async function CartaoQuadro({ params, searchParams }: {
         <p className="mb-1 text-sm font-medium text-muted">{arquivado ? 'Arquivado · ' : ''}{cartao.coluna.nome}</p>
         <TituloCartao somenteLeitura={somenteLeitura} />
       </div>
-      {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
-        <ArquivarCartao arquivado={arquivado} />
-      </FormularioQuadro>}
+      <div className="flex shrink-0 items-start gap-2">
+        <ContatosCartao contatos={contatos} />
+        {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
+          <ArquivarCartao arquivado={arquivado} />
+        </FormularioQuadro>}
+      </div>
     </header>
 
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

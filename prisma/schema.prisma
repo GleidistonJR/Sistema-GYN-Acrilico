@@ -24,6 +24,8 @@ model QuadroCartao {
   autorRegistradoNoQuadro Boolean  @default(false)
   responsaveisTrello String[]    @default([])
   responsavelIds String[]        @default([])
+  responsaveisSistema String[]   @default([])
+  responsavelVendaDefinido Boolean @default(false)
   entregaEm   DateTime?
   arquivadoEm DateTime?
   origemTrello String?           @unique @db.VarChar(24)
@@ -112,6 +114,7 @@ model IntegracaoBling {
 model EnvioVenda {
   id           String    @id @db.Uuid
   usuarioId    String
+  atribuirResponsavelQuadro Boolean @default(false)
   verificacao  String
   etapa        String    @default("PENDENTE")
   blingId      BigInt?

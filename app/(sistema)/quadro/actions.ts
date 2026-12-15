@@ -6,7 +6,8 @@ import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { coresEtiquetasQuadro, idQuadro, ordemColunaQuadro } from '@/lib/quadro';
-import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCartaoNoQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
+import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCartaoNoQuadroTrello, listarMembrosQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
+import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro } from '@/lib/vendedoresQuadro';
 
 function campo(form: FormData, chave: string, limite: number, opcional = false) {
   const bruto = form.get(chave);
@@ -64,29 +65,40 @@ export async function alterarResponsavelQuadro(id: string, membro: string, adici
     return { erro: 'Confira o responsável selecionado.' };
   }
   try {
-    const cartao = await prisma.quadroCartao.findUnique({ where: { id }, select: { origemTrello: true, arquivadoEm: true } });
+    const cartao = await prisma.quadroCartao.findUnique({ where: { id }, select: {
+      origemTrello: true, arquivadoEm: true, responsavelIds: true, responsaveisTrello: true, responsaveisSistema: true,
+    } });
     if (!cartao || cartao.arquivadoEm) return { erro: 'Cartão indisponível para edição.' };
-    if (cartao.origemTrello && !quadroTrelloAtivo()) return { erro: 'A integração com o Trello está indisponível.' };
-    if (cartao.origemTrello) await alterarResponsavelQuadroTrello(cartao.origemTrello, membro, adicionar);
-    else await prisma.$transaction(async tx => {
-      const [atual] = await tx.$queryRaw<{ responsavelIds: string[]; arquivadoEm: Date | null }[]>`
-        SELECT "responsavelIds", "arquivadoEm" FROM "QuadroCartao"
-        WHERE id = ${id}::uuid AND "origemTrello" IS NULL FOR UPDATE
+    const origem = quadroTrelloAtivo() ? cartao.origemTrello : null;
+    if (membro.startsWith('sistema:')) {
+      const vendedorId = membro.slice('sistema:'.length);
+      const opcoes = adicionar ? await listarVendedoresQuadro() : await responsaveisSistemaQuadro(cartao.responsaveisSistema);
+      const vendedor = opcoes.find(pessoa => pessoa.id === membro);
+      if (!vendedor) return { erro: 'Vendedor indisponível.' };
+      if (origem) {
+        const membros = adicionar ? await listarMembrosQuadroTrello()
+          : cartao.responsavelIds.map((id, i) => ({ id, nome: cartao.responsaveisTrello[i] }));
+        const correspondente = membroDoVendedor(vendedor, membros);
+        if (correspondente) {
+          await alterarResponsavelQuadroTrello(origem, correspondente.id, adicionar);
+          if (adicionar) {
+            revalidatePath('/quadro');
+            revalidatePath(`/quadro/cartao/${id}`);
+            return {};
+          }
+        }
+      }
+      await prisma.$executeRaw`
+        UPDATE "QuadroCartao" SET "responsaveisSistema" = CASE
+          WHEN NOT ${adicionar} THEN array_remove("responsaveisSistema", ${vendedorId})
+          WHEN ${vendedorId} = ANY("responsaveisSistema") THEN "responsaveisSistema"
+          ELSE array_append("responsaveisSistema", ${vendedorId}) END
+        WHERE id = ${id}::uuid AND "arquivadoEm" IS NULL
       `;
-      if (!atual || atual.arquivadoEm) throw new Error('Cartão indisponível para edição.');
-      const ids = new Set(atual.responsavelIds);
-      if (adicionar) {
-        const disponivel = await tx.user.findFirst({ where: { id: membro, role: { in: [...PERFIS_QUADRO] } }, select: { id: true } });
-        if (!disponivel) throw new Error('Responsável indisponível.');
-        ids.add(membro);
-      } else ids.delete(membro);
-      const usuarios = await tx.user.findMany({ where: { id: { in: [...ids] } },
-        select: { id: true, apelido: true, email: true, colaborador: { select: { nome: true } } } });
-      const selecionados = usuarios.map(u => ({ id: u.id, nome: u.colaborador?.nome || u.apelido || u.email }))
-        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-      await tx.quadroCartao.update({ where: { id },
-        data: { responsavelIds: selecionados.map(u => u.id), responsaveisTrello: selecionados.map(u => u.nome) } });
-    });
+    } else {
+      if (adicionar || !origem || !cartao.responsavelIds.includes(membro)) return { erro: 'Responsável indisponível.' };
+      await alterarResponsavelQuadroTrello(origem, membro, false);
+    }
     revalidatePath('/quadro');
     revalidatePath(`/quadro/cartao/${id}`);
     return {};

@@ -1,21 +1,22 @@
 'use client';
 
-import { useOptimistic, useState, useTransition } from 'react';
-import { UserRound } from 'lucide-react';
+import { useOptimistic, useRef, useState, useTransition } from 'react';
+import { Plus, UserRound, X } from 'lucide-react';
 import { nomeResponsavelQuadro, type ResponsavelQuadro } from '@/lib/quadro';
-import BuscaOpcoesQuadro from './BuscaOpcoesQuadro';
 import { alterarResponsavelQuadro } from './actions';
 
 export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, somenteLeitura }: {
-  cartao: string; selecionados: ResponsavelQuadro[]; disponiveis: ResponsavelQuadro[] | null; somenteLeitura: boolean;
+  cartao: string; selecionados: ResponsavelQuadro[]; disponiveis: ResponsavelQuadro[]; somenteLeitura: boolean;
 }) {
   const [erro, setErro] = useState('');
   const [pendente, iniciar] = useTransition();
+  const menu = useRef<HTMLDetailsElement>(null);
+  const gatilho = useRef<HTMLElement>(null);
   const [visiveis, alterarVisiveis] = useOptimistic(selecionados, (atuais, { membro, adicionar }: {
     membro: ResponsavelQuadro; adicionar: boolean;
   }) => adicionar ? [...atuais.filter(item => item.id !== membro.id), membro] : atuais.filter(item => item.id !== membro.id));
   const ids = new Set(visiveis.map(membro => membro.id));
-  const opcoes = [...visiveis, ...(disponiveis ?? []).filter(membro => !ids.has(membro.id))];
+  const opcoes = disponiveis.filter(membro => !ids.has(membro.id));
 
   function alternar(membro: ResponsavelQuadro, adicionar: boolean) {
     setErro('');
@@ -29,23 +30,44 @@ export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, 
   }
 
   return <section className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5" aria-busy={pendente}>
-    <h2 className="flex items-center gap-2 font-bold"><UserRound size={17} aria-hidden="true" /> Responsáveis</h2>
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="flex items-center gap-2 font-bold"><UserRound size={17} aria-hidden="true" /> Responsáveis</h2>
+      {!somenteLeitura && <details ref={menu} className="relative"
+        onBlur={evento => { if (evento.relatedTarget && !evento.currentTarget.contains(evento.relatedTarget)) evento.currentTarget.open = false; }}
+        onKeyDown={evento => {
+          if (evento.key !== 'Escape' || !evento.currentTarget.open) return;
+          evento.stopPropagation();
+          evento.preventDefault();
+          evento.currentTarget.open = false;
+          gatilho.current?.focus();
+        }}>
+        <summary ref={gatilho} aria-label="Adicionar responsável" title="Adicionar responsável"
+          className="grid size-8 cursor-pointer list-none place-items-center rounded-md border border-line text-info-ink hover:bg-surface-muted [&::-webkit-details-marker]:hidden">
+          <Plus size={17} aria-hidden="true" />
+        </summary>
+        <div className="absolute right-0 top-full z-10 mt-1 max-h-56 w-56 overflow-y-auto rounded-lg border border-line bg-surface p-1.5 shadow-lg">
+          {opcoes.length ? opcoes.map(vendedor => <button key={vendedor.id} type="button" disabled={pendente}
+            className="block w-full rounded-md px-2 py-2 text-left text-sm hover:bg-surface-muted"
+            onClick={() => {
+              if (menu.current) menu.current.open = false;
+              gatilho.current?.focus();
+              alternar(vendedor, true);
+            }}>{vendedor.nome}</button>)
+            : <p className="px-2 py-1 text-sm text-muted">Nenhum vendedor disponível.</p>}
+        </div>
+      </details>}
+    </div>
     {visiveis.length ? <ul aria-label="Responsáveis selecionados" className="flex flex-wrap gap-2">
-      {visiveis.map(membro => <li key={membro.id} title={membro.nome} className="rounded-md bg-info-soft px-2 py-1 text-sm text-info-ink">
-        {nomeResponsavelQuadro(membro.nome, visiveis.length > 1)}
-      </li>)}
+      {visiveis.map(membro => {
+        const removivel = !somenteLeitura && !membro.id.startsWith('cache-');
+        return <li key={membro.id} title={membro.nome} className={`relative rounded-md bg-info-soft px-2 py-1 text-sm text-info-ink ${removivel ? 'pr-7' : ''}`}>
+          {nomeResponsavelQuadro(membro.nome, visiveis.length > 1)}
+          {removivel && <button type="button" disabled={pendente} aria-label={`Remover ${membro.nome}`}
+            title={`Remover ${membro.nome}`} className="absolute right-0 top-0 grid size-6 place-items-center rounded-md hover:bg-surface-muted"
+            onClick={() => alternar(membro, false)}><X size={12} aria-hidden="true" /></button>}
+        </li>;
+      })}
     </ul> : <p className="text-sm text-muted">Nenhum responsável.</p>}
-    {!somenteLeitura && disponiveis && <BuscaOpcoesQuadro rotulo="Pesquisar responsável">
-      {corresponde => {
-        const resultados = opcoes.filter(membro => corresponde(membro.nome));
-        return resultados.length ? resultados.map(membro => <label key={membro.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-surface-muted">
-          <input type="checkbox" checked={ids.has(membro.id)} disabled={pendente}
-            className="size-4 shrink-0 accent-teal-500" onChange={evento => alternar(membro, evento.currentTarget.checked)} />
-          {membro.nome}
-        </label>) : <p className="px-2 py-1 text-sm text-muted">Nenhum responsável encontrado.</p>;
-      }}
-    </BuscaOpcoesQuadro>}
-    {!somenteLeitura && !disponiveis && <p role="status" className="text-sm text-muted">Lista de responsáveis indisponível. Atualize o cartão para tentar novamente.</p>}
     {erro && <p role="alert" className="text-sm text-danger-ink">{erro}</p>}
   </section>;
 }

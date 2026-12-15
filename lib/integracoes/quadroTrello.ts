@@ -64,6 +64,37 @@ function dadosResponsaveis(ids: string[], membros: ResponsavelQuadro[]) {
   return { responsavelIds: ordenados.map(item => item.id), responsaveisTrello: ordenados.map(item => item.nome) };
 }
 
+async function vendedoresDasVendas(cartoes: Cartao[]) {
+  const referencias = cartoes.flatMap(cartao => {
+    const id = cartao.desc?.match(/^Referência GYN GYN-([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\s*$/im)?.[1];
+    return id ? [{ id, cartao }] : [];
+  });
+  if (!referencias.length) return new Map<string, string>();
+  const vendas = await prisma.envioVenda.findMany({
+    where: { id: { in: referencias.map(r => r.id) }, etapa: 'CONCLUIDO', atribuirResponsavelQuadro: true },
+    select: { id: true, usuarioId: true, trelloUrl: true },
+  });
+  const idsAtivos = new Set((await prisma.user.findMany({
+    where: { id: { in: vendas.map(v => v.usuarioId) }, role: { in: ['ADMIN', 'USER'] }, colaborador: { inativadoEm: null } },
+    select: { id: true },
+  })).map(usuario => usuario.id));
+  const porVenda = new Map(vendas.map(venda => [venda.id, venda]));
+  return new Map(referencias.flatMap(({ id, cartao }) => {
+    const venda = porVenda.get(id);
+    return venda?.trelloUrl?.split('/')[4] === cartao.shortLink && idsAtivos.has(venda.usuarioId)
+      ? [[cartao.id, venda.usuarioId] as const] : [];
+  }));
+}
+
+async function preencherResponsavelVenda(tx: Prisma.TransactionClient, id: string, vendedorId: string) {
+  await tx.$executeRaw`
+    UPDATE "QuadroCartao" SET "responsavelVendaDefinido" = TRUE,
+      "responsaveisSistema" = CASE WHEN ${vendedorId} = ANY("responsaveisSistema")
+        THEN "responsaveisSistema" ELSE array_append("responsaveisSistema", ${vendedorId}) END
+    WHERE id = ${id}::uuid AND NOT "responsavelVendaDefinido"
+  `;
+}
+
 export async function listarMembrosQuadroTrello() {
   const config = configQuadro();
   return lerMembros(config, `/boards/${await quadroTrello(config)}`);
@@ -152,11 +183,14 @@ async function sincronizarMes() {
   const locais = new Map((await prisma.quadroCartao.findMany({
     where: { origemTrello: { in: originais.map(c => c.id) } }, select: {
       id: true, origemTrello: true, atalhoTrello: true, titulo: true, descricao: true, colunaId: true, arquivadoEm: true,
-      responsavelIds: true, responsaveisTrello: true, entregaEm: true,
+      responsavelIds: true, responsaveisTrello: true, responsavelVendaDefinido: true, entregaEm: true,
       etiquetas: { select: { origemTrello: true } }, espelhos: { select: { origemTrello: true, colunaId: true } },
     },
   })).map(c => [c.origemTrello, c]));
-  const membros = await lerMembros(config, `/boards/${quadro}`).catch(() => null);
+  const [membros, vendedores] = await Promise.all([
+    lerMembros(config, `/boards/${quadro}`).catch(() => null),
+    vendedoresDasVendas(originais.filter(cartao => !locais.get(cartao.id)?.responsavelVendaDefinido)),
+  ]);
   for (let i = 0; i < originais.length; i += 20) {
     const lote = originais.slice(i, i + 20);
     await prisma.$transaction(async tx => {
@@ -174,6 +208,8 @@ async function sincronizarMes() {
           && atual.colunaId === colunaOriginal && atual.atalhoTrello === cartao.shortLink && Boolean(atual.arquivadoEm) === cartao.closed
           && atual.etiquetas.length === idsEtiquetas.size && atual.etiquetas.every(e => e.origemTrello && idsEtiquetas.has(e.origemTrello));
         const local = semMudanca ? atual : await salvarCartao(tx, cartao, colunaOriginal, cartao.labels.flatMap(e => etiquetas.get(e.id) ?? []), responsaveis);
+        const vendedorId = vendedores.get(cartao.id);
+        if (vendedorId) await preencherResponsavelVenda(tx, local.id, vendedorId);
         const espelhos = espelhosPorOriginal.get(cartao.id) ?? [];
         const colunasEspelho = new Set(espelhos.flatMap(e => {
           const coluna = colunas.get(e.idList);
@@ -212,13 +248,15 @@ export async function buscarCartaoQuadroTrello(codigo: string) {
 export async function atualizarDetalhesQuadroTrello(codigo: string) {
   const { config, quadro, cartao } = await buscarCartaoQuadroTrello(codigo);
   const base = `/cards/${cartao.id}`;
-  const [comentarios, listas, checklists, anexos, espelhosAntigos, membros] = await Promise.all([
+  const existente = await prisma.quadroCartao.findUnique({ where: { origemTrello: cartao.id }, select: { responsavelVendaDefinido: true } });
+  const [comentarios, listas, checklists, anexos, espelhosAntigos, membros, vendedores] = await Promise.all([
     trello<Comentario[]>(config, base + '/actions?filter=commentCard&limit=100&memberCreator=true&memberCreator_fields=fullName,username'),
     trello<Lista[]>(config, `/boards/${quadro}/lists?filter=all&fields=name,pos,closed`),
     trello<Checklist[]>(config, base + '/checklists'),
     trello<Anexo[]>(config, base + '/attachments?fields=name,mimeType,bytes,date,isUpload'),
     +dataCartao(cartao.id) < inicioMes() ? dadosEditorTrello(cartao.id).then(dados => dados.espelhos, () => null) : null,
     lerMembros(config, base).catch(() => null),
+    existente?.responsavelVendaDefinido ? undefined : vendedoresDasVendas([cartao]),
   ]);
   const colunas = await importarListas(listas.sort((a, b) => a.pos - b.pos));
   const colunaId = colunas.get(cartao.idList);
@@ -227,6 +265,8 @@ export async function atualizarDetalhesQuadroTrello(codigo: string) {
     const etiquetas = [];
     for (const etiqueta of cartao.labels) etiquetas.push(await salvarEtiqueta(tx, etiqueta));
     const local = await salvarCartao(tx, cartao, colunaId, etiquetas, membros ? dadosResponsaveis(membros.map(m => m.id), membros) : undefined);
+    const vendedorId = vendedores?.get(cartao.id);
+    if (vendedorId) await preencherResponsavelVenda(tx, local.id, vendedorId);
     if (espelhosAntigos) {
       await tx.quadroEspelho.deleteMany({ where: { cartaoId: local.id, origemTrello: { not: null, notIn: espelhosAntigos.map(e => e.id) } } });
       for (const espelho of espelhosAntigos) {
