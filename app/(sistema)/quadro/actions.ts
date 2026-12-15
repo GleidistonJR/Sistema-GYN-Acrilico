@@ -121,12 +121,13 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
     } else if (operacao === 'criar') {
       const titulo = campo(form, 'título', 160);
       const colunaId = identificador(form, 'coluna');
+      const criadoPor = (usuario.colaborador?.nome || usuario.apelido || usuario.email).slice(0, 160);
       if (quadroTrelloAtivo()) {
         const coluna = await prisma.quadroColuna.findUniqueOrThrow({ where: { id: colunaId }, select: { origemTrello: true } });
         if (!coluna.origemTrello) throw new Error('Coluna sem vínculo com o Trello.');
-        cartaoId = await criarCartaoNoQuadroTrello(coluna.origemTrello, titulo);
+        cartaoId = await criarCartaoNoQuadroTrello(coluna.origemTrello, titulo, criadoPor);
       } else {
-        cartaoId = (await prisma.quadroCartao.create({ data: { titulo, colunaId }, select: { id: true } })).id;
+        cartaoId = (await prisma.quadroCartao.create({ data: { titulo, colunaId, criadoPor }, select: { id: true } })).id;
       }
       abrir = true;
     } else {
@@ -142,6 +143,9 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         if (cartao.arquivadoEm && operacao !== 'reabrir') throw new Error('Reabra o cartão para editar.');
 
         switch (operacao) {
+          case 'entrega':
+            await tx.quadroCartao.update({ where: { id }, data: { entregaEm: lerDataEntrega(form) } });
+            break;
           case 'mover': {
             const colunaId = identificador(form, 'coluna');
             if (!await tx.quadroColuna.findFirst({ where: { id: colunaId, arquivada: false }, select: { id: true } })) throw new Error('Coluna indisponível.');
@@ -218,9 +222,22 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
   return abrir ? { cartaoCriado: cartaoId } : {};
 }
 
+function lerDataEntrega(form: FormData) {
+  const valor = form.get('entrega');
+  if (valor === '') return null;
+  if (typeof valor !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(valor)) throw new Error('Informe uma data de entrega válida.');
+  const data = new Date(`${valor}T23:59:00-03:00`);
+  const calendario = new Date(`${valor}T00:00:00Z`);
+  if (!Number.isFinite(+calendario) || calendario.toISOString().slice(0, 10) !== valor) throw new Error('Informe uma data de entrega válida.');
+  return data;
+}
+
 async function atualizarVinculado(form: FormData, cartaoId: string, origem: string, autor: string) {
   const tipo = form.get('operacao');
   switch (tipo) {
+    case 'entrega':
+      await alterarCartaoNoQuadroTrello(origem, { tipo, data: lerDataEntrega(form) });
+      break;
     case 'mover':
     case 'moverEspelho': {
       const colunaId = identificador(form, 'coluna');

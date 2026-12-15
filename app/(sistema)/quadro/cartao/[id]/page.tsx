@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CheckSquare, Download, Eye, MessageSquare, Paperclip } from 'lucide-react';
+import { CalendarDays, CheckSquare, Download, Eye, MessageSquare, Paperclip } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
-import { idQuadro, mimePreviaQuadro } from '@/lib/quadro';
+import { dataEntregaQuadro, idQuadro, mimePreviaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { FormularioQuadro, SalvarQuadro } from '../../FormularioQuadro';
 import EnviarAnexo from '../../EnviarAnexo';
 import EtiquetasCartao from '../../EtiquetasCartao';
@@ -55,6 +55,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-sm font-medium text-muted">{arquivado ? 'Arquivado · ' : ''}{cartao.coluna.nome}</p>
         <TituloCartao somenteLeitura={somenteLeitura} />
+        <p className="mt-2 text-sm text-muted">{cartao.criadoPor ? `Criado por ${cartao.criadoPor}` : 'Autor não identificado'}</p>
       </div>
       {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
         <ArquivarCartao arquivado={arquivado} />
@@ -116,6 +117,15 @@ export default async function CartaoQuadro({ params, searchParams }: {
       </div>
 
       <aside className="space-y-5">
+        <section className={secao}>
+          <h2 className="flex items-center gap-2 font-bold"><CalendarDays size={18} aria-hidden="true" /> Data de entrega</h2>
+          {somenteLeitura ? <p className="text-sm text-muted">{cartao.entregaEm ? rotuloEntregaQuadro.format(cartao.entregaEm) : 'Sem data definida'}</p>
+            : <FormularioQuadro key={cartao.entregaEm?.toISOString() ?? ''} operacao="entrega" cartao={id} className="flex flex-wrap items-center gap-2">
+              <input type="date" name="entrega" aria-label="Data de entrega" className={`${campo} w-auto max-w-full`}
+                defaultValue={cartao.entregaEm ? dataEntregaQuadro.format(cartao.entregaEm) : ''} />
+              <SalvarQuadro>Salvar data</SalvarQuadro>
+            </FormularioQuadro>}
+        </section>
         <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} />
         <section className={secao}>
           <h2 className="font-bold">Colunas e espelhos</h2>

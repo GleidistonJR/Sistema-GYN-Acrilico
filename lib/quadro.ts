@@ -1,5 +1,8 @@
 export const LIMITE_ANEXO_QUADRO = 10 * 1024 * 1024;
 
+export const dataEntregaQuadro = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+export const rotuloEntregaQuadro = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeZone: 'America/Sao_Paulo' });
+
 export const coresEtiquetasQuadro = {
   blue: { nome: 'Azul', classe: 'bg-info-soft text-info-ink' },
   green: { nome: 'Verde', classe: 'bg-success-soft text-success-ink' },

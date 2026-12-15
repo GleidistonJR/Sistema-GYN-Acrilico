@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { Fragment } from 'react';
 import Link from 'next/link';
-import { Archive, ArrowLeftRight, Columns3, MessageSquare, Paperclip } from 'lucide-react';
+import { Archive, ArrowLeftRight, CalendarDays, Columns3, MessageSquare, Paperclip, UserRound } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { ColunaRecolhivel, InserirColuna } from './ControlesColuna';
-import { corEtiquetaQuadro } from '@/lib/quadro';
+import { corEtiquetaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { atualizarQuadroDoMes, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import AtualizarQuadro from './AtualizarQuadro';
 import BuscaQuadro from './BuscaQuadro';
@@ -15,7 +15,7 @@ import InteracoesQuadro, { AreaQuadro, CartaoNoQuadro, CriarCartaoNoQuadro } fro
 export const metadata: Metadata = { title: 'Quadro interno' };
 const campo = 'rounded-lg border border-line bg-surface px-3 py-2 text-sm text-foreground';
 const resumo = {
-  id: true, titulo: true, criadoEm: true,
+  id: true, titulo: true, criadoEm: true, criadoPor: true, entregaEm: true,
   coluna: { select: { nome: true } },
   etiquetas: { select: { id: true, nome: true, cor: true }, orderBy: { nome: 'asc' } },
   _count: { select: { comentarios: true, anexos: true, checklist: true } },
@@ -77,6 +77,17 @@ export default async function Quadro({ searchParams }: { searchParams: Promise<{
             {itens.map(({ cartao, espelho }) => <li key={cartao.id}>
               <CartaoNoQuadro id={cartao.id} coluna={coluna.id} espelho={espelho} arquivado={arquivo}>
                 <p className="break-words text-sm font-semibold">{cartao.titulo}</p>
+                {(cartao.criadoPor || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                  {cartao.entregaEm && <span className="inline-flex items-center gap-1 rounded bg-info-soft px-1.5 py-0.5 text-info-ink">
+                    <CalendarDays size={13} aria-hidden="true" />
+                    <span className="sr-only">Entrega em </span>
+                    <time dateTime={cartao.entregaEm.toISOString()}>{rotuloEntregaQuadro.format(cartao.entregaEm)}</time>
+                  </span>}
+                  {cartao.criadoPor && <span className="inline-flex min-w-0 items-center gap-1">
+                    <UserRound size={13} className="shrink-0" aria-hidden="true" />
+                    <span className="break-all"><span className="sr-only">Criado por </span>{cartao.criadoPor}</span>
+                  </span>}
+                </div>}
                 {!!cartao.etiquetas.length && <ul aria-label="Etiquetas" className="mt-2 flex flex-wrap gap-1">
                   {cartao.etiquetas.map(etiqueta => <li key={etiqueta.id} className={`rounded px-1.5 py-0.5 text-xs ${corEtiquetaQuadro(etiqueta.cor).classe}`}>{etiqueta.nome}</li>)}
                 </ul>}

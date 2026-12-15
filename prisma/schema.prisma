@@ -20,6 +20,8 @@ model QuadroCartao {
   descricao   String             @default("")
   colunaId    String             @db.Uuid
   criadoEm    DateTime           @default(now())
+  criadoPor   String?            @db.VarChar(160)
+  entregaEm   DateTime?
   arquivadoEm DateTime?
   origemTrello String?           @unique @db.VarChar(24)
   atalhoTrello String?           @db.VarChar(24)
