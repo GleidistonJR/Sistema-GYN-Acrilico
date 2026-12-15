@@ -23,7 +23,8 @@ if [[ "$anterior" != "$imagem" ]]; then
   if [[ "$modo" == quadro-local ]]; then
     install -d -o 1000 -g 1000 -m 0700 /var/lib/gyn-quadro-anexos
     opcoes+=(--env-add GYN_QUADRO_LOCAL=1 --env-add GYN_QUADRO_ANEXOS_DIR=/dados/quadro-anexos)
-    if ! docker service inspect "$servico" --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{println .Target}}{{end}}' +      | grep -Fxq '/dados/quadro-anexos'; then
+    montagens=$(docker service inspect "$servico" --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{println .Target}}{{end}}')
+    if ! grep -Fxq '/dados/quadro-anexos' <<< "$montagens"; then
       opcoes+=(--mount-add type=bind,source=/var/lib/gyn-quadro-anexos,target=/dados/quadro-anexos)
     fi
   fi
