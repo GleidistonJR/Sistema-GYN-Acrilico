@@ -45,7 +45,7 @@ export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, 
           className="grid size-8 cursor-pointer list-none place-items-center rounded-md border border-line text-info-ink hover:bg-surface-muted [&::-webkit-details-marker]:hidden">
           <Plus size={17} aria-hidden="true" />
         </summary>
-        <div className="absolute right-0 top-full z-10 mt-1 max-h-56 w-56 overflow-y-auto rounded-lg border border-line bg-surface p-1.5 shadow-lg">
+        <div className="absolute right-0 top-full z-10 mt-1 max-h-56 w-[min(14rem,calc(100vw-5rem))] overflow-y-auto rounded-lg border border-line bg-surface p-1.5 shadow-lg">
           {opcoes.length ? opcoes.map(vendedor => <button key={vendedor.id} type="button" disabled={pendente}
             className="block w-full rounded-md px-2 py-2 text-left text-sm hover:bg-surface-muted"
             onClick={() => {

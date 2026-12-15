@@ -30,12 +30,12 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
   function opcao(etiqueta: Etiqueta, marcada: boolean) {
     const cor = corEtiquetaQuadro(etiqueta.cor).classe;
     if (arquivado) return <span key={etiqueta.id} className={`rounded-md px-2 py-1 text-sm ${cor}`}>{etiqueta.nome}</span>;
-    return <FormularioQuadro key={etiqueta.id} operacao="etiqueta" cartao={cartao}>
+    return <FormularioQuadro key={etiqueta.id} operacao="etiqueta" cartao={cartao} className="min-w-0 max-w-full">
       <input name="etiqueta" type="hidden" value={etiqueta.id} />
       <input name="marcada" type="hidden" value={marcada ? '0' : '1'} />
       <label className={`flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-sm ${cor}`}>
-        <input type="checkbox" checked={marcada} onChange={event => event.currentTarget.form?.requestSubmit()} />
-        {etiqueta.nome}
+        <input type="checkbox" className="shrink-0" checked={marcada} onChange={event => event.currentTarget.form?.requestSubmit()} />
+        <span className="min-w-0">{etiqueta.nome}</span>
       </label>
     </FormularioQuadro>;
   }
@@ -61,7 +61,7 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
           className="w-full rounded-lg bg-surface-soft py-2 pl-9 pr-3 text-sm" />
       </div>
       {aberta && <div id={idResultados} className="space-y-2 border-t border-line p-2">
-        <div className="flex max-h-48 flex-wrap gap-2 overflow-auto">{resultados.map(etiqueta => opcao(etiqueta, false))}</div>
+        <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">{resultados.map(etiqueta => opcao(etiqueta, false))}</div>
         {!resultados.length && <p className="text-xs text-muted">Nenhuma etiqueta disponível com esse nome.</p>}
         <FormularioQuadro operacao="criarEtiqueta" cartao={cartao} className="flex flex-wrap gap-2 border-t border-line pt-2">
           <input name="nome" aria-label="Nome da nova etiqueta" placeholder="Nova etiqueta" required maxLength={80} className={`${campo} flex-1`} />

@@ -19,7 +19,7 @@ import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
 import { quadroLocalAtivo } from '@/lib/modoQuadro';
 import { ArquivarCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
 
-const campo = 'w-full rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
+const campo = 'w-full min-w-0 rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
 const secao = 'min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5';
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
@@ -73,7 +73,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const espelhavel = destinos.filter(coluna => !cartao.espelhos.some(espelho => espelho.colunaId === coluna.id));
 
   return <EdicaoTextoCartao id={id} titulo={cartao.titulo} descricao={cartao.descricao} incorporado={incorporado} somenteLeitura={somenteLeitura}>
-  <article data-quadro-incorporado={incorporado || undefined} className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8">
+  <article data-quadro-incorporado={incorporado || undefined} className="mx-auto w-full max-w-6xl space-y-5 wrap-anywhere px-4 py-6 sm:px-8">
     {!incorporado && <VoltarAoQuadro href="/quadro" />}
     {falhaTrello && <p role="status" className="text-sm text-danger-ink">Trello indisponível. Atualize para voltar a editar.</p>}
     {quadroLocalAtivo() && cartao.origemTrello && !cartao.detalhesImportadosEm
@@ -90,9 +90,9 @@ export default async function CartaoQuadro({ params, searchParams }: {
       </div>
     </header>
 
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <div className="space-y-5">
-        <div className="grid items-start gap-3 sm:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="min-w-0 space-y-5">
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <ResponsaveisCartao cartao={id} selecionados={responsaveis} disponiveis={disponiveis} somenteLeitura={!membrosEditaveis} />
           <section className={secao}>
             <h2 className="flex items-center gap-2 font-bold"><CalendarDays size={18} aria-hidden="true" /> Data de entrega</h2>
@@ -131,7 +131,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
             </li>)}
           </ul>
           {!somenteLeitura && <FormularioQuadro operacao="checklist" cartao={id} className="flex flex-wrap gap-2">
-            <input name="item" aria-label="Novo item do checklist" placeholder="Novo item" required maxLength={200} className={`${campo} min-w-40 flex-1`} />
+            <input name="item" aria-label="Novo item do checklist" placeholder="Novo item" required maxLength={200} className={`${campo} flex-[1_1_10rem]`} />
             <SalvarQuadro>Adicionar item</SalvarQuadro>
           </FormularioQuadro>}
           {arquivado && !cartao.checklist.length && <p className="text-sm text-muted">Sem itens.</p>}
@@ -144,7 +144,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
         </section>
       </div>
 
-      <aside className="space-y-5">
+      <aside className="min-w-0 space-y-5">
         {podeGerenciarContatos && <ContatosPedido cartao={id} contatos={contatos} />}
         <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} />
         <section className={secao}>
@@ -163,7 +163,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
           </ul>}
           {origem && cartao.atalhoTrello && !somenteLeitura && <a href={`https://trello.com/c/${encodeURIComponent(cartao.atalhoTrello)}`} target="_blank" rel="noreferrer" className="inline-block text-sm font-semibold text-info-ink hover:underline">Criar espelho no Trello</a>}
           {!origem && !somenteLeitura && espelhavel.length > 0 && <FormularioQuadro operacao="espelhar" cartao={id} className="flex flex-wrap gap-2 border-t border-line pt-3">
-            <select name="coluna" required defaultValue="" aria-label="Coluna do novo espelho" className={`${campo} flex-1`}>
+            <select name="coluna" required defaultValue="" aria-label="Coluna do novo espelho" className={`${campo} flex-[1_1_10rem]`}>
               <option value="" disabled>Coluna do novo espelho</option>
               {espelhavel.map(coluna => <option key={coluna.id} value={coluna.id}>{coluna.nome}</option>)}
             </select>
