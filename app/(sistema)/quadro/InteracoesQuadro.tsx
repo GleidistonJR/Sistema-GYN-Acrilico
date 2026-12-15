@@ -7,27 +7,47 @@ import { Plus, X } from 'lucide-react';
 import CartaoQuadroModal from '../atendimento/conversas/[id]/CartaoQuadroModal';
 import { atualizarQuadro } from './actions';
 import { FormularioQuadro, SalvarQuadro } from './FormularioQuadro';
+import MenuCartaoQuadro, { type AlvoMenuCartao } from './MenuCartaoQuadro';
 
 const AbrirCartao = createContext<(id: string) => void>(() => {});
+const AbrirMenuCartao = createContext<(alvo: AlvoMenuCartao) => void>(() => {});
+export const eventoEtiquetaQuadro = 'gyn:etiqueta-menu-quadro';
 export const useAbrirCartao = () => useContext(AbrirCartao);
 
 type Arraste = { tipo: 'coluna'; id: string } | { tipo: 'cartao'; id: string; origem: string; espelho: boolean };
 
 export default function InteracoesQuadro({ children }: { children: ReactNode }) {
   const [modal, setModal] = useState<string>();
+  const [menu, setMenu] = useState<AlvoMenuCartao>();
   const router = useRouter();
   return <AbrirCartao.Provider value={setModal}>
-    {children}
+    <AbrirMenuCartao.Provider value={setMenu}>{children}</AbrirMenuCartao.Provider>
+    {menu && <MenuCartaoQuadro key={`${menu.id}:${menu.coluna}:${menu.x}:${menu.y}`} alvo={menu}
+      abrir={() => { setMenu(undefined); setModal(menu.id); }}
+      fechar={() => setMenu(atual => atual === menu ? undefined : atual)}
+      mudouEtiqueta={etiqueta => window.dispatchEvent(new CustomEvent(eventoEtiquetaQuadro, { detail: { cartao: menu.id, etiqueta } }))} />}
     {modal && <CartaoQuadroModal cartao={modal} fechar={() => { setModal(undefined); router.refresh(); }} />}
   </AbrirCartao.Provider>;
 }
 
-export function CartaoNoQuadro({ id, coluna, espelho, arquivado, children }: {
-  id: string; coluna: string; espelho: boolean; arquivado: boolean; children: ReactNode;
+export function CartaoNoQuadro({ id, titulo, coluna, espelho, arquivado, children }: {
+  id: string; titulo: string; coluna: string; espelho: boolean; arquivado: boolean; children: ReactNode;
 }) {
   const abrir = useAbrirCartao();
+  const abrirMenu = useContext(AbrirMenuCartao);
   return <Link prefetch={false} href={`/quadro/cartao/${id}`} draggable={!arquivado}
     data-arrastar-cartao={arquivado ? undefined : id} data-coluna-origem={coluna} data-espelho={espelho || undefined}
+    onContextMenu={evento => {
+      if (arquivado) return;
+      evento.preventDefault();
+      abrirMenu({ id, titulo, coluna, espelho, x: evento.clientX, y: evento.clientY, gatilho: evento.currentTarget });
+    }}
+    onKeyDown={evento => {
+      if (arquivado || (evento.key !== 'ContextMenu' && !(evento.shiftKey && evento.key === 'F10'))) return;
+      evento.preventDefault();
+      const caixa = evento.currentTarget.getBoundingClientRect();
+      abrirMenu({ id, titulo, coluna, espelho, x: caixa.left, y: caixa.top, gatilho: evento.currentTarget });
+    }}
     onClick={evento => {
       if (evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
       evento.preventDefault();

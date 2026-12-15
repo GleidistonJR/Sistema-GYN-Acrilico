@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, CalendarDays, MessageSquare, Paperclip, UserRound } from 'lucide-react';
 import type { CartaoResumido, PaginaColuna } from '@/lib/cartoesQuadro';
 import { corEtiquetaQuadro, nomeResponsavelQuadro, rotuloEntregaQuadro, situacaoDataEntregaQuadro } from '@/lib/quadro';
-import { CartaoNoQuadro } from './InteracoesQuadro';
+import { CartaoNoQuadro, eventoEtiquetaQuadro } from './InteracoesQuadro';
 
 const estiloEntrega = {
   hoje: { classe: 'bg-warning-soft text-warning-ink', rotulo: 'Entrega hoje' },
@@ -48,6 +48,23 @@ export default function CartoesColuna({ coluna, nome, inicial, hoje }: { coluna:
   }, []);
 
   useEffect(() => {
+    function aplicar(evento: Event) {
+      const { cartao, etiqueta } = (evento as CustomEvent<{
+        cartao: string; etiqueta: CartaoResumido['etiquetas'][number] & { marcada: boolean };
+      }>).detail;
+      setExtras(atuais => atuais.map(item => {
+        if (item.id !== cartao) return item;
+        const etiquetas = item.etiquetas.filter(atual => atual.id !== etiqueta.id);
+        if (etiqueta.marcada) etiquetas.push(etiqueta);
+        etiquetas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+        return { ...item, etiquetas };
+      }));
+    }
+    window.addEventListener(eventoEtiquetaQuadro, aplicar);
+    return () => window.removeEventListener(eventoEtiquetaQuadro, aplicar);
+  }, []);
+
+  useEffect(() => {
     if (!restam || carregando || erro || !rodape.current) return;
     const observador = new IntersectionObserver(registros => {
       if (registros.some(registro => registro.isIntersecting)) void carregar();
@@ -67,7 +84,7 @@ export default function CartoesColuna({ coluna, nome, inicial, hoje }: { coluna:
       const estilo = entrega ? estiloEntrega[situacaoDataEntregaQuadro(entrega, hoje, cartao.coluna.nome)] : null;
       return (
         <li key={cartao.id}>
-              <CartaoNoQuadro id={cartao.id} coluna={coluna} espelho={cartao.espelho} arquivado={false}>
+              <CartaoNoQuadro id={cartao.id} titulo={cartao.titulo} coluna={coluna} espelho={cartao.espelho} arquivado={false}>
                 <p className="break-words text-sm font-semibold">{cartao.titulo}</p>
                 {(responsaveis.length > 0 || cartao.entregaEm) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                   {entrega && estilo && <span title={estilo.rotulo} className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${estilo.classe}`}>
