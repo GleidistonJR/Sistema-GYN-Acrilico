@@ -49,7 +49,8 @@ export default function OrdemChecklist({ cartao, linhas, somenteLeitura }: { car
           ? 'shadow-[inset_0_2px_var(--info-ink)]' : 'shadow-[inset_0_-2px_var(--info-ink)]'}`}>
         {!somenteLeitura && linhas.length > 1 && <button type="button" aria-label={`Reordenar ${linha.titulo}`}
           title="Arraste ou use as setas para reordenar" aria-disabled={salvando}
-          className="grid size-8 shrink-0 touch-none cursor-grab select-none place-items-center rounded text-muted hover:bg-surface-muted active:cursor-grabbing"
+          style={{ touchAction: 'none' }}
+          className="grid size-8 shrink-0 cursor-grab select-none place-items-center rounded text-muted hover:bg-surface-muted active:cursor-grabbing"
           onPointerDown={evento => {
             if (salvando || !evento.isPrimary || evento.button !== 0) return;
             gesto.current = { id: linha.id, ponteiro: evento.pointerId, y: evento.clientY };
