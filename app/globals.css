@@ -228,3 +228,19 @@ body {
 .sistema-layout:has([data-quadro-incorporado]) > header {
   display: none;
 }
+
+@media screen {
+  :root:not([data-tema="escuro"]) [data-quadro] {
+    background-color: #e4eaf1;
+    --quadro-coluna: #d6e0eb;
+    --quadro-coluna-borda: #a9bacd;
+    --quadro-coluna-sombra: 0 2px 4px #243c5224, 0 6px 12px #243c5214;
+    --quadro-cartao: #f7f9fc;
+    --quadro-cartao-borda: #b4c3d5;
+    --quadro-cartao-sombra: 0 2px 4px #243c522b;
+  }
+
+  :root:not([data-tema="escuro"]) [data-quadro] [data-lista-cartoes] {
+    padding: 3px 4px 5px;
+  }
+}

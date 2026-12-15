@@ -32,7 +32,7 @@ export function CartaoNoQuadro({ id, coluna, espelho, arquivado, children }: {
       if (evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
       evento.preventDefault();
       abrir(id);
-    }} className={`block rounded-lg border border-line bg-surface px-3 py-3 hover:border-info-line data-[soltar=acima]:shadow-[inset_0_3px_var(--color-info-ink)] data-[soltar=abaixo]:shadow-[inset_0_-3px_var(--color-info-ink)] ${arquivado ? '' : 'cursor-grab select-none active:cursor-grabbing'}`}>
+    }} className={`block rounded-lg border border-[var(--quadro-cartao-borda,var(--line))] bg-[var(--quadro-cartao,var(--surface))] px-3 py-3 shadow-[var(--quadro-cartao-sombra,0_0_#0000)] hover:border-info-line data-[soltar=acima]:shadow-[inset_0_3px_var(--color-info-ink)] data-[soltar=abaixo]:shadow-[inset_0_-3px_var(--color-info-ink)] ${arquivado ? '' : 'cursor-grab select-none active:cursor-grabbing'}`}>
     {children}
   </Link>;
 }

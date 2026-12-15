@@ -14,7 +14,7 @@ export function ColunaRecolhivel({ id, nome, ordem, quantidade, arquivo, recolhi
   const [erro, setErro] = useState('');
   const rotulo = `${recolhida ? 'Expandir' : 'Minimizar'} coluna ${nome}`;
   const Icone = recolhida ? PanelLeftOpen : PanelLeftClose;
-  return <section data-coluna-quadro={id} className={`flex max-h-full shrink-0 flex-col rounded-2xl border border-line bg-surface-muted data-[soltar=cartao]:border-info-ink data-[soltar=antes]:shadow-[-4px_0_var(--color-info-ink)] data-[soltar=depois]:shadow-[4px_0_var(--color-info-ink)] ${arquivo ? 'mr-3' : ''} ${recolhida ? 'w-12' : 'w-[min(19rem,83vw)]'}`}>
+  return <section data-coluna-quadro={id} className={`flex max-h-full shrink-0 flex-col rounded-2xl border border-[var(--quadro-coluna-borda,var(--line))] bg-[var(--quadro-coluna,var(--surface-muted))] shadow-[var(--quadro-coluna-sombra,0_0_#0000)] data-[soltar=cartao]:border-info-ink data-[soltar=antes]:shadow-[-4px_0_var(--color-info-ink)] data-[soltar=depois]:shadow-[4px_0_var(--color-info-ink)] ${arquivo ? 'mr-3' : ''} ${recolhida ? 'w-12' : 'w-[min(19rem,83vw)]'}`}>
     <header className={`flex shrink-0 gap-2 ${recolhida ? 'flex-col items-center px-1 py-2' : 'items-center justify-between px-3 py-2'}`}>
       {!arquivo && !recolhida && <button type="button" draggable data-arrastar-coluna={id}
         aria-label={`Reordenar coluna ${nome}`} title="Arraste ou use as setas para reordenar"
