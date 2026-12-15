@@ -17,12 +17,13 @@ const reserva = 6 * 1024 ** 3;
 const headers = { Authorization: `OAuth oauth_consumer_key="${TRELLO_API_KEY}", oauth_token="${TRELLO_TOKEN}"` };
 const dataId = id => new Date(parseInt(id.slice(0, 8), 16) * 1000);
 
-async function obter(caminho, arquivo = false, bytes = 0) {
+async function obter(caminho, arquivo = false, bytes = 0, intervalo) {
   for (let tentativa = 0; ; tentativa++) {
     let resposta;
     try {
       const tempo = arquivo ? Math.max(180_000, Math.ceil(bytes / (96 * 1024)) * 1000 + 60_000) : 30_000;
-      resposta = await fetch(api + '/1' + caminho, { headers, signal: AbortSignal.timeout(tempo) });
+      const envio = intervalo ? { ...headers, Range: `bytes=${intervalo.inicio}-${intervalo.fim}` } : headers;
+      resposta = await fetch(api + '/1' + caminho, { headers: envio, signal: AbortSignal.timeout(tempo) });
       if (resposta.ok) return arquivo ? resposta : await resposta.json();
       if (resposta.status !== 429 && resposta.status < 500) {
         const dados = await resposta.json().catch(() => null);
@@ -197,6 +198,42 @@ async function metadados() {
   console.log(JSON.stringify({ detalhesPendentes: faltam, bytesPendentes: arquivos.bytes }));
 }
 
+async function gravarArquivo(caminho, temporario, bytes) {
+  const lote = 8 * 1024 ** 2;
+  if (bytes > 4 * lote) {
+    let inicio = (await stat(temporario).catch(erro => {
+      if (erro.code === 'ENOENT') return null;
+      throw erro;
+    }))?.size ?? 0;
+    if (inicio > bytes) {
+      await unlink(temporario);
+      inicio = 0;
+    }
+    while (inicio < bytes) {
+      const fim = Math.min(inicio + lote, bytes) - 1;
+      const resposta = await obter(caminho, true, fim - inicio + 1, { inicio, fim });
+      if (resposta.status === 200) {
+        await resposta.body?.cancel();
+        const completa = await obter(caminho, true, bytes);
+        await pipeline(Readable.fromWeb(completa.body), createWriteStream(temporario, { mode: 0o600 }));
+        return;
+      }
+      if (resposta.status !== 206 || resposta.headers.get('content-range') !== `bytes ${inicio}-${fim}/${bytes}`) {
+        await resposta.body?.cancel();
+        throw new Error('Intervalo do arquivo inválido.');
+      }
+      await pipeline(Readable.fromWeb(resposta.body), createWriteStream(temporario, { flags: 'a', mode: 0o600 }));
+      const { size } = await stat(temporario);
+      if (size !== fim + 1) throw new Error('Transferência parcial do anexo.');
+      inicio = size;
+      await aguardar(150);
+    }
+    return;
+  }
+  const resposta = await obter(caminho, true, bytes);
+  await pipeline(Readable.fromWeb(resposta.body), createWriteStream(temporario, { mode: 0o600 }));
+}
+
 async function baixar() {
   if (!pasta || !isAbsolute(pasta)) throw new Error('Volume persistente de anexos indisponível.');
   await mkdir(pasta, { recursive: true });
@@ -221,8 +258,7 @@ async function baixar() {
       const destino = join(pasta, anexo.id);
       const temporario = destino + '.importando';
       try {
-        const resposta = await obter(caminhoAnexo(cartao, anexo.origemTrello, anexo.arquivoOrigem), true, anexo.bytes);
-        await pipeline(Readable.fromWeb(resposta.body), createWriteStream(temporario, { mode: 0o600 }));
+        await gravarArquivo(caminhoAnexo(cartao, anexo.origemTrello, anexo.arquivoOrigem), temporario, anexo.bytes);
         const { size } = await stat(temporario);
         if (!size || (anexo.bytes && anexo.bytes !== size)) {
           const erro = new Error('O tamanho do arquivo não confere com o Trello.');
@@ -233,8 +269,9 @@ async function baixar() {
         await prisma.quadroAnexo.update({ where: { id: anexo.id }, data: { arquivoLocal: true, bytes: size } });
         copiados++;
       } catch (erro) {
-        await unlink(temporario).catch(() => {});
-        if (![404, 410, 422].includes(erro.status)) throw erro;
+        const indisponivel = [404, 410, 422].includes(erro.status);
+        if (indisponivel || anexo.bytes <= 32 * 1024 ** 2) await unlink(temporario).catch(() => {});
+        if (!indisponivel) throw erro;
         await prisma.quadroAnexo.update({ where: { id: anexo.id }, data: { erroImportacao: erro.status } });
       }
       await aguardar(150);
