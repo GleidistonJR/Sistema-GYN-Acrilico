@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { Plus, Users, X } from 'lucide-react';
+import { MessageCircle, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import { exibirTelefone } from '@/lib/atendimento/regras';
 import { alterarContatosPedido } from './acoesContatosPedido';
 
@@ -15,6 +15,7 @@ export default function ContatosPedido({ cartao, contatos }: { cartao: string; c
   const [consulta, definirConsulta] = useState('');
   const [erroBusca, definirErroBusca] = useState('');
   const [erro, definirErro] = useState('');
+  const [editando, definirEditando] = useState<string | null>(null);
   const [pendente, transicao] = useTransition();
   const termo = busca.trim();
 
@@ -50,7 +51,8 @@ export default function ContatosPedido({ cartao, contatos }: { cartao: string; c
       try {
         const resultado = await alterarContatosPedido(cartao, form);
         definirErro(resultado.erro);
-        if (!resultado.erro && operacao !== 'remover') {
+        if (!resultado.erro && operacao === 'renomear') definirEditando(null);
+        if (!resultado.erro && (operacao === 'vincular' || operacao === 'cadastrar')) {
           definirModo(null);
           definirBusca('');
         }
@@ -71,17 +73,47 @@ export default function ContatosPedido({ cartao, contatos }: { cartao: string; c
     </header>
     {!contatos.length && <p className="text-sm text-muted">Nenhum contato vinculado.</p>}
     {!!contatos.length && <ul className="divide-y divide-line">
-      {contatos.map(contato => <li key={contato.id} className="flex items-center justify-between gap-2 py-2">
-        <span className="min-w-0 break-words text-sm">{contato.nome}
-          {contato.telefone && <span className="block text-xs text-muted">{exibirTelefone(contato.telefone)}</span>}
-        </span>
-        <button type="button" className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-muted hover:text-danger-ink"
-          aria-label={`Desvincular ${contato.nome}`} title="Desvincular deste pedido" disabled={pendente}
-          onClick={() => {
-            const form = new FormData();
-            form.set('cliente', contato.id);
-            salvar('remover', form);
-          }}><X size={16} aria-hidden="true" /></button>
+      {contatos.map(contato => <li key={contato.id} className="py-2">
+        {editando === contato.id ? <form className="flex flex-wrap items-center gap-2" onSubmit={evento => {
+          evento.preventDefault();
+          if (pendente) return;
+          const form = new FormData(evento.currentTarget);
+          form.set('cliente', contato.id);
+          salvar('renomear', form);
+        }}>
+          <input autoFocus name="nome" required maxLength={120} defaultValue={contato.nome}
+            aria-label="Nome do contato" className={campo} />
+          <button disabled={pendente} className="rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-surface-muted">Salvar nome</button>
+          <button type="button" disabled={pendente} className="px-2 py-1.5 text-sm text-muted"
+            onClick={() => { definirEditando(null); definirErro(''); }}>Cancelar</button>
+        </form> : <div className="flex items-center justify-between gap-2">
+          <span className="min-w-0 break-words text-sm">{contato.nome}
+            {contato.telefone && <span className="block text-xs text-muted">{exibirTelefone(contato.telefone)}</span>}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <a href={'/atendimento?cliente=' + encodeURIComponent(contato.id)} target="_blank" rel="noopener noreferrer"
+              aria-label={`Abrir conversa no Atendimento com ${contato.nome}`} title="Abrir conversa no Atendimento"
+              className="grid size-8 place-items-center rounded-lg text-info-ink hover:bg-surface-muted"
+              onClick={evento => {
+                if (evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
+                const janela = window.open('about:blank', '_blank', 'popup,width=1200,height=850');
+                if (!janela) return;
+                evento.preventDefault();
+                janela.opener = null;
+                janela.location.replace(evento.currentTarget.href);
+              }}><MessageCircle size={16} aria-hidden="true" /></a>
+            <button type="button" className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-muted"
+              aria-label={`Editar nome de ${contato.nome}`} title="Editar nome" disabled={pendente}
+              onClick={() => { definirEditando(contato.id); definirErro(''); }}><Pencil size={16} aria-hidden="true" /></button>
+            <button type="button" className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-muted hover:text-danger-ink"
+              aria-label={`Desvincular ${contato.nome}`} title="Desvincular deste pedido" disabled={pendente}
+              onClick={() => {
+                const form = new FormData();
+                form.set('cliente', contato.id);
+                salvar('remover', form);
+              }}><Trash2 size={16} aria-hidden="true" /></button>
+          </div>
+        </div>}
       </li>)}
     </ul>}
     {modo === 'busca' && <div className="space-y-2">

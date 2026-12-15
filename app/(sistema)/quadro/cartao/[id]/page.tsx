@@ -17,7 +17,7 @@ import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integrac
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
 import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
 import { quadroLocalAtivo } from '@/lib/modoQuadro';
-import { ArquivarCartao, ContatosCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
+import { ArquivarCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
 
 const campo = 'w-full rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
 const secao = 'min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5';
@@ -84,7 +84,6 @@ export default async function CartaoQuadro({ params, searchParams }: {
         <TituloCartao somenteLeitura={somenteLeitura} />
       </div>
       <div className="flex shrink-0 items-start gap-2">
-        <ContatosCartao contatos={contatos} />
         {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
           <ArquivarCartao arquivado={arquivado} />
         </FormularioQuadro>}

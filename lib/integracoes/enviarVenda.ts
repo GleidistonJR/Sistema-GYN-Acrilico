@@ -7,6 +7,8 @@ import type { DadosVenda } from './dadosVenda';
 import { pedidoDoCartao, telefonePedido } from './pedidosCliente.mjs';
 import { quadroLocalAtivo } from '@/lib/modoQuadro';
 import { chaveCartaoLocal } from '@/lib/chaveCartao';
+import { normalizarTelefone } from '@/lib/atendimento/regras';
+import { obterOuCriarCliente } from '@/lib/atendimento/obterOuCriarCliente';
 import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
 
 type ProdutoBling = { id: number; nome: string; codigo: string; unidade?: string };
@@ -40,6 +42,8 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
   const local = quadroLocalAtivo();
   const trello = local ? null : configuracaoTrello();
   if (!config || (!local && !trello)) return { status: 503, erro: 'Peça a um administrador para configurar a integração de vendas.' };
+
+  if (!local && venda.contatosAdicionais?.length) return { status: 400, erro: 'Contatos adicionais estão disponíveis para vendas no quadro interno.' };
 
   const referencia = 'GYN-' + venda.id;
   const marcador = 'Referência GYN ' + referencia;
@@ -97,7 +101,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
       if (!existente && !coluna) throw new Error('Crie uma coluna ativa no quadro para concluir o pedido.');
       const cartao = existente ?? await tx.quadroCartao.upsert({
         where: { id: venda.id },
-        create: { id: venda.id, colunaId: coluna!.id, titulo, descricao, responsavelVendaDefinido: true,
+        create: { id: venda.id, colunaId: coluna!.id, titulo, descricao: observacoes, responsavelVendaDefinido: true,
             comentarios: { create: dadosAtividadeQuadro(conta, `Criou o cartão em “${coluna!.nome}” ao lançar a venda.`) },
           responsaveisSistema: conta?.colaborador?.inativadoEm === null ? [usuarioId] : [] },
         update: {}, select: { id: true, atalhoTrello: true, criadoEm: true, titulo: true },
@@ -105,8 +109,26 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
       const chave = cartao.atalhoTrello ?? chaveCartaoLocal(cartao.id);
       const dados = { numero: numeroConfirmado.toString(), telefone: telefonePedido(venda.telefone) ?? '',
         titulo: cartao.titulo, resumo: observacoes.trim().slice(0, 240) || null };
+      const contatos = [...(!existente ? [{ nome: venda.nome, telefone: normalizarTelefone(venda.telefone) }] : []),
+        ...(venda.contatosAdicionais ?? [])];
+      const porTelefone = new Map<string, string>();
+      for (const contato of contatos) {
+        if (!porTelefone.has(contato.telefone)) porTelefone.set(contato.telefone, contato.nome);
+      }
+
       await tx.pedidoCliente.upsert({ where: { cartao: chave },
-        create: { cartao: chave, criadoEm: cartao.criadoEm, ...dados }, update: dados });
+        create: { cartao: chave, criadoEm: cartao.criadoEm, ...dados, contatosGerenciados: !existente }, update: dados });
+      if (porTelefone.size) {
+        const ids = new Set<string>();
+        const ordenados = [...porTelefone].sort(([a], [b]) => a.localeCompare(b));
+        for (const [telefone, nome] of ordenados) {
+          const contato = await obterOuCriarCliente(tx, nome, telefone, usuarioId);
+          ids.add(contato.id);
+        }
+        await tx.pedidoClienteVinculo.createMany({
+          data: [...ids].map(clienteId => ({ cartao: chave, clienteId })), skipDuplicates: true,
+        });
+      }
       await tx.envioVenda.update({ where: { id: venda.id }, data: { etapa: 'CONCLUIDO', quadroCartaoId: cartao.id, carga: null } });
       return cartao.id;
     });

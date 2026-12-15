@@ -17,10 +17,12 @@ export async function alterarContatosPedido(id: string, form: FormData) {
   if (!permite(PERFIS_ATENDIMENTO, usuario.role) || !idQuadro(id)) return { erro: 'Cartão indisponível.' };
 
   const operacao = form.get('operacao');
-  if (operacao !== 'vincular' && operacao !== 'remover' && operacao !== 'cadastrar') return { erro: 'Operação inválida.' };
+  if (operacao !== 'vincular' && operacao !== 'remover' && operacao !== 'cadastrar' && operacao !== 'renomear') return { erro: 'Operação inválida.' };
   const remover = operacao === 'remover';
   let novo: { nome: string; telefone: string } | undefined;
+  let nome: string | undefined;
   try {
+    if (operacao === 'renomear') nome = validarTexto(form.get('nome'), 120);
     if (operacao === 'cadastrar') novo = {
       nome: validarTexto(form.get('nome'), 120), telefone: normalizarTelefone(form.get('telefone')),
     };
@@ -37,6 +39,12 @@ export async function alterarContatosPedido(id: string, form: FormData) {
     } });
     if (!cartao) return { erro: 'Cartão indisponível.' };
     const chave = cartao.atalhoTrello ?? chaveCartaoLocal(id);
+    if (nome !== undefined) {
+      const contatos = await contatosDoCartao(cartao, tx);
+      if (!contatos.some(contato => contato.id === clienteId)) return { erro: 'Contato indisponível neste pedido.' };
+      const atualizado = await tx.cliente.updateMany({ where: { id: String(clienteId), ...contatoAtivo }, data: { nome } });
+      return { erro: atualizado.count ? '' : 'Contato indisponível.' };
+    }
     const pedido = await tx.pedidoCliente.findUnique({ where: { cartao: chave }, select: { contatosGerenciados: true } });
     const anteriores = pedido?.contatosGerenciados ? [] : await contatosDoCartao(cartao, tx);
     const destino = novo ? (await obterOuCriarCliente(tx, novo.nome, novo.telefone, usuario.id)).id : String(clienteId);
@@ -66,7 +74,13 @@ export async function alterarContatosPedido(id: string, form: FormData) {
       if (!(erro instanceof Prisma.PrismaClientKnownRequestError) || erro.code !== 'P2002') throw erro;
       resultado = await salvar();
     }
-    if (!resultado.erro) revalidatePath(`/quadro/cartao/${id}`);
+    if (!resultado.erro) {
+      revalidatePath(`/quadro/cartao/${id}`);
+      if (operacao === 'renomear') {
+        revalidatePath('/atendimento');
+        revalidatePath('/quadro/cartao/[id]', 'page');
+      }
+    }
     return resultado;
   } catch (erro) {
     console.error('Falha ao gerenciar contatos do pedido', erro);

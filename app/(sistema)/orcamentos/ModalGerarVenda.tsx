@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import { itensParaPdf } from '@/lib/orcamentoFormal';
-import { validarVenda } from '@/lib/integracoes/dadosVenda';
+import { LIMITE_CONTATOS_ADICIONAIS, validarVenda } from '@/lib/integracoes/dadosVenda';
 import { mascararTelefone } from '@/lib/atendimento/regras';
 import type { ItemOrcamento } from './utils/constants';
 import ModalClienteBling, { type ClienteBling } from './ModalClienteBling';
@@ -96,6 +96,8 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
   const modal = useRef<HTMLDialogElement>(null);
   const bloqueio = useRef(false);
   const chaveParcela = useRef(0);
+  const [quadroLocal, setQuadroLocal] = useState(false);
+  const [contatosAdicionais, setContatosAdicionais] = useState<{ id: string; nome: string; telefone: string }[]>([]);
   const [formas, setFormas] = useState<Forma[]>([]);
   const [erroConexao, setErroConexao] = useState('');
   const [nome, setNome] = useState(cliente.clienteNome);
@@ -134,6 +136,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
       .then(async resposta => {
         const dados = await resposta.json();
         setFormas(dados.formas ?? []);
+        if (resposta.ok) setQuadroLocal(dados.quadroLocal === true);
         setPendentes(dados.pendentes ?? []);
         setErroConexao(resposta.ok ? '' : dados.erro);
       })
@@ -189,6 +192,7 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
     const id = tentativa ?? crypto.randomUUID();
     const dados = { id, nome, documento: contato?.documento, telefone, contatoId: contato?.id,
       usarLojaOficial: !contato, descricao,
+      contatosAdicionais: contatosAdicionais.map(({ nome, telefone }) => ({ nome, telefone })),
       itens: linhas.map(({ sku, quantidade, valorUnitario }) => ({ sku, quantidade, valorUnitario })), parcelas };
     try {
       validarVenda(dados);
@@ -242,6 +246,34 @@ export default function ModalGerarVenda({ itens, aberto, fechar, novaVenda, clie
             <label className="grid gap-1 text-sm">Nome do comprador<input className={campo} value={nome} onChange={e => setNome(e.target.value)} maxLength={120} autoComplete="off" required /></label>
             <label className="grid gap-1 text-sm">Telefone do comprador com DDD<input className={campo} value={telefone} onChange={e => setTelefone(mascararTelefone(e.target.value))} type="tel" autoComplete="off" required /></label>
           </fieldset>
+
+          {quadroLocal && <fieldset disabled={bloqueado} className="space-y-2">
+            <legend className="mb-2 font-semibold">Contatos adicionais do pedido</legend>
+            {contatosAdicionais.map((item, indice) => <div key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+              <label className="col-span-full grid gap-1 text-sm sm:col-span-1">Nome do contato {indice + 1}
+                <input className={campo} value={item.nome} maxLength={120} required onChange={e => {
+                  const nome = e.target.value;
+                  setContatosAdicionais(atuais => atuais.map(contato => contato.id === item.id ? { ...contato, nome } : contato));
+                }} />
+              </label>
+              <label className="grid gap-1 text-sm">Telefone do contato {indice + 1}
+                <input className={campo} value={item.telefone} type="tel" required onChange={e => {
+                  const telefone = mascararTelefone(e.target.value);
+                  setContatosAdicionais(atuais => atuais.map(contato => contato.id === item.id ? { ...contato, telefone } : contato));
+                }} />
+              </label>
+              <button type="button" aria-label={`Remover contato adicional ${indice + 1}`}
+                className="grid min-h-10 min-w-10 place-items-center rounded-lg text-danger-ink hover:bg-danger-soft"
+                onClick={() => setContatosAdicionais(atuais => atuais.filter(contato => contato.id !== item.id))}>
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
+            </div>)}
+            <button type="button" disabled={contatosAdicionais.length >= LIMITE_CONTATOS_ADICIONAIS}
+              onClick={() => setContatosAdicionais(atuais => [...atuais, { id: crypto.randomUUID(), nome: '', telefone: '' }])}
+              className="inline-flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold text-primary-ink disabled:opacity-50">
+              <Plus size={16} />Adicionar contato
+            </button>
+          </fieldset>}
 
           <fieldset disabled={bloqueado} className="space-y-3">
             <legend className="mb-2 font-semibold">Materiais e detalhes</legend>

@@ -74,7 +74,7 @@ export async function GET(request: Request) {
   })).map(p => ({ ...p, blingNumero: p.blingNumero?.toString() }));
   try {
     const formas = await formasPagamento(await tokenBling());
-    return json({ formas: formas.map(({ id, descricao }) => ({ id, descricao })), pendentes });
+    return json({ formas: formas.map(({ id, descricao }) => ({ id, descricao })), pendentes, quadroLocal: quadroLocalAtivo() });
   } catch {
     return json({ pendentes, erro: 'Não foi possível consultar formas de pagamento. Confira a conexão do Bling com o administrador.' }, 502);
   }

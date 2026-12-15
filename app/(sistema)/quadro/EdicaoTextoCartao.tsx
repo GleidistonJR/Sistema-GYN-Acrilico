@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Archive, ArchiveRestore, LoaderCircle, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Archive, ArchiveRestore, LoaderCircle } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import { salvarTextoCartao } from './actions';
@@ -153,38 +153,6 @@ export function VoltarAoQuadro({ href }: { href: string }) {
     }}>
     <ArrowLeft size={16} aria-hidden="true" /> Voltar ao quadro
   </Link>;
-}
-
-export function ContatosCartao({ contatos }: { contatos: { id: string; nome: string; telefone: string | null }[] }) {
-  const rotulo = 'Abrir conversa no Atendimento';
-  const icone = 'grid size-9 shrink-0 place-items-center rounded-lg border border-line text-info-ink hover:bg-surface-muted';
-  const caminho = (id: string) => '/atendimento?cliente=' + encodeURIComponent(id);
-  function link(contato: typeof contatos[number], unico: boolean) {
-    const href = caminho(contato.id);
-    return <a key={contato.id} href={href} target="_blank" rel="noopener noreferrer"
-      className={unico ? icone : 'block rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted'}
-      aria-label={unico ? `${rotulo}: ${contato.nome}` : undefined} title={unico ? rotulo : undefined}
-      onClick={evento => {
-        if (evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
-        const janela = window.open('about:blank', '_blank', 'popup,width=1200,height=850');
-        if (!janela) return;
-        evento.preventDefault();
-        janela.opener = null;
-        janela.location.replace(new URL(href, window.location.origin).href);
-      }}>
-      {unico ? <MessageCircle size={17} aria-hidden="true" /> : <>{contato.nome}{contato.telefone && <span className="block text-xs text-muted">{contato.telefone}</span>}</>}
-    </a>;
-  }
-  if (!contatos.length) return null;
-  if (contatos.length === 1) return link(contatos[0], true);
-  return <details className="relative">
-    <summary aria-label={rotulo} title={rotulo} className={`${icone} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
-      <MessageCircle size={17} aria-hidden="true" />
-    </summary>
-    <div className="absolute right-0 z-10 mt-1 max-h-56 w-52 overflow-auto rounded-lg border border-line bg-surface p-1.5 shadow-lg">
-      {contatos.map(contato => link(contato, false))}
-    </div>
-  </details>;
 }
 
 export function ArquivarCartao({ arquivado }: { arquivado: boolean }) {

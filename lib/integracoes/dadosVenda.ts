@@ -1,3 +1,7 @@
+import { normalizarTelefone } from "@/lib/atendimento/regras";
+
+export const LIMITE_CONTATOS_ADICIONAIS = 10;
+
 const moeda = (valor: unknown, permiteZero = false) => {
   if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < (permiteZero ? 0 : 0.01) || valor > 10_000_000) {
     throw new Error('Confira os valores da venda.');
@@ -63,8 +67,17 @@ export function validarVenda(input: unknown) {
   if (parcelas.reduce((soma, parcela) => soma + parcela.centavos, 0) !== total) {
     throw new Error('A soma dos pagamentos deve ser igual ao total da venda.');
   }
+  const adicionais = dados.contatosAdicionais ?? [];
+  if (!Array.isArray(adicionais) || adicionais.length > LIMITE_CONTATOS_ADICIONAIS) {
+    throw new Error('Confira os contatos adicionais do pedido.');
+  }
+  const contatosAdicionais = adicionais.map(valor => {
+    const contato = objeto(valor);
+    return { nome: texto(contato.nome, 120, 'o nome do contato adicional'), telefone: normalizarTelefone(contato.telefone) };
+  });
   return { id, nome, documento: usarLojaOficial ? '' : documento, telefone, itens, parcelas,
     ...(descricao === undefined ? {} : { descricao }),
+    ...(contatosAdicionais.length ? { contatosAdicionais } : {}),
     ...(contatoId ? { contatoId } : {}), ...(usarLojaOficial ? { usarLojaOficial } : {}) };
 }
 
