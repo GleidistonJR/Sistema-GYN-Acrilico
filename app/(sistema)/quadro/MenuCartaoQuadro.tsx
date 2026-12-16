@@ -10,7 +10,7 @@ export type AlvoMenuCartao = {
   id: string; titulo: string; coluna: string; espelho: boolean;
   x: number; y: number; gatilho: HTMLElement;
 };
-type Etiqueta = { id: string; nome: string; cor: string; marcada: boolean };
+type Etiqueta = { id: string; nome: string; cor: string; marcada: boolean; protegida: boolean };
 type Opcoes = { original: string; espelhos: string[]; colunas: { id: string; nome: string }[]; etiquetas: Etiqueta[] };
 type Tela = 'acoes' | 'mover' | 'espelhar' | 'etiquetas';
 const linha = 'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-surface-muted disabled:opacity-50';
@@ -121,8 +121,9 @@ export default function MenuCartaoQuadro({ alvo, abrir, fechar, mudouEtiqueta }:
           : tela === 'etiquetas' ? <>
             {etiquetas.map(etiqueta => {
               const cor = corEtiquetaQuadro(etiqueta.cor);
-              return <label key={etiqueta.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted">
-                <input type="checkbox" className="shrink-0" checked={etiqueta.marcada} disabled={pendente}
+              return <label key={etiqueta.id} title={etiqueta.protegida ? 'Etiqueta controlada pelo Financeiro' : undefined}
+                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm has-enabled:cursor-pointer hover:bg-surface-muted">
+                <input type="checkbox" className="shrink-0" checked={etiqueta.marcada} disabled={pendente || etiqueta.protegida}
                   onChange={() => salvar('etiqueta', { etiqueta: etiqueta.id, marcada: etiqueta.marcada ? '0' : '1' }, etiqueta)} />
                 <span style={cor.estilo} className={`min-w-0 wrap-anywhere rounded px-1.5 py-0.5 ${cor.classe}`}>{etiqueta.nome}</span>
               </label>;

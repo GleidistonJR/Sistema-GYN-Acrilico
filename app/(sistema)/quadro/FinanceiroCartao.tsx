@@ -8,7 +8,7 @@ import EnviarAnexo from './EnviarAnexo';
 import { SalvarQuadro } from './FormularioQuadro';
 
 type Parcela = { id: string; vencimento: string; centavos: number; baixa: string | null; pagoEm: Date | null };
-type Anexo = { id: string; nome: string; mime: string; urlExterna: string | null; parcelaId: string | null; erroImportacao: number | null };
+type Anexo = { id: string; nome: string; mime: string; urlExterna: string | null; parcelaId: string | null; arquivoLocal: boolean };
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataPagamento = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
@@ -20,7 +20,9 @@ function Formulario({ cartao, operacao, parcela, children }: {
     if (parcela) dados.set('parcela', parcela);
     return alterarFinanceiroQuadro(cartao, dados);
   }, { erro: '' });
-  return <form action={enviar} className="flex flex-wrap items-center gap-2">
+  return <form action={enviar} className="flex flex-wrap items-center gap-2" onSubmit={evento => {
+    if (operacao === 'removerPagamento' && !window.confirm('Remover o pagamento desta parcela? Ela voltará a ficar em aberto.')) evento.preventDefault();
+  }}>
     {children}
     {estado.erro && <p role="alert" className="w-full text-sm text-danger-ink">{estado.erro}</p>}
   </form>;
@@ -31,7 +33,7 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
 }) {
   const total = parcelas.reduce((soma, parcela) => soma + parcela.centavos, 0);
   const pago = parcelas.reduce((soma, parcela) => soma + (parcela.baixa ? parcela.centavos : 0), 0);
-  const disponiveis = anexos.filter(anexo => !anexo.parcelaId && !anexo.erroImportacao && !anexo.urlExterna);
+  const disponiveis = anexos.filter(anexo => !anexo.parcelaId && anexo.arquivoLocal);
   return <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
     <h2 className="flex items-center gap-2 font-bold"><Banknote size={18} aria-hidden="true" /> Financeiro</h2>
     {parcelas.length ? <>
@@ -51,12 +53,18 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
               </div>
               {parcela.baixa ? <span className="rounded-md bg-success-soft px-2 py-1 text-success-ink">
                 {parcela.pagoEm ? `Pago em ${dataPagamento.format(parcela.pagoEm)}` : 'Pago pela etiqueta'}
-              </span> : !somenteLeitura ? <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>
+              </span> : !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) ? <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>
                 <SalvarQuadro>Marcar como paga</SalvarQuadro>
               </Formulario> : <span className="text-muted">Em aberto</span>}
             </div>
+            {!somenteLeitura && parcela.baixa && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
+              <SalvarQuadro>Remover pagamento</SalvarQuadro>
+            </Formulario>}
             {!!comprovantes.length && <AnexosCartao anexos={comprovantes} podeExcluir={administrador && !somenteLeitura} />}
-            {!somenteLeitura && <details className="text-sm">
+            {!somenteLeitura && <details className="text-sm" onToggle={evento => {
+              const painel = evento.currentTarget;
+              if (painel.open) painel.querySelector<HTMLElement>('[data-colar-comprovante]')?.focus();
+            }}>
               <summary className="cursor-pointer font-semibold text-info-ink">Anexar comprovante</summary>
               <div className="mt-2 space-y-2">
                 <EnviarAnexo cartao={cartao} parcela={parcela.id} />

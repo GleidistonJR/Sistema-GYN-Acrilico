@@ -79,14 +79,22 @@ export default function EnviarAnexo({ cartao, parcela }: { cartao: string; parce
     };
   }, [enviar, parcela]);
 
-  return <div className="space-y-2" aria-busy={enviando}>
+  return <div className="space-y-2" aria-busy={enviando} tabIndex={parcela ? 0 : undefined}
+    data-colar-comprovante={parcela ? '' : undefined}
+    aria-label={parcela ? 'Área para colar comprovante' : undefined}
+    onPaste={parcela ? evento => {
+      const arquivos = arquivosColados(evento.clipboardData);
+      if (!arquivos.length) return;
+      evento.preventDefault();
+      enviar(arquivos);
+    } : undefined}>
     <input type="file" multiple disabled={enviando} aria-label={parcela ? 'Anexar comprovante' : 'Arquivo para anexar'}
       onChange={evento => {
         const arquivos = Array.from(evento.currentTarget.files ?? []);
         evento.currentTarget.value = '';
         enviar(arquivos);
       }} className="max-w-full text-sm file:mr-2 file:rounded-lg file:border file:border-line file:bg-surface-muted file:px-3 file:py-2 file:text-foreground disabled:opacity-50" />
-    <p className="text-xs text-muted">{!parcela && 'Escolha arquivos ou cole com Ctrl+V. '}Até 10 MB por arquivo.</p>
+    <p className="text-xs text-muted">Escolha arquivos ou cole com Ctrl+V{parcela && ' nesta área'}. Até 10 MB por arquivo.</p>
     {enviando && <p role="status" className="text-sm text-muted">Anexando arquivos…</p>}
     {erro && <p role="alert" className="whitespace-pre-line text-sm text-danger-ink">{erro}</p>}
   </div>;

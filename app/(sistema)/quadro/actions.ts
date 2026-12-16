@@ -260,7 +260,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
       const origem = quadroTrelloAtivo() ? (await prisma.quadroCartao.findUnique({
         where: { id }, select: { origemTrello: true },
       }))?.origemTrello : null;
-      if (origem) await atualizarVinculado(form, id, origem, usuario.colaborador?.nome || usuario.apelido || usuario.email);
+      if (origem) await atualizarVinculado(form, id, origem, usuario.colaborador?.nome || usuario.apelido || usuario.email, usuario.role === 'ADMIN');
       else await prisma.$transaction(async tx => {
         const cartao = await tx.quadroCartao.findUnique({ where: { id }, select: {
           colunaId: true, arquivadoEm: true, entregaEm: true, coluna: { select: { nome: true } },
@@ -334,7 +334,8 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             const etiqueta = identificador(form, 'etiqueta');
             const marcada = form.get('marcada') === '1';
             const registro = await tx.quadroEtiqueta.findUniqueOrThrow({ where: { id: etiqueta },
-              select: { nome: true, _count: { select: { cartoes: { where: { id } } } } } });
+              select: { chave: true, nome: true, _count: { select: { cartoes: { where: { id } } } } } });
+            if (usuario.role !== 'ADMIN' && tipoEtiquetaFinanceira(registro)) throw new Error('Atualize esta etiqueta pelo Financeiro.');
             if (Boolean(registro._count.cartoes) === marcada) break;
             const vinculo = marcada ? { connect: { id: etiqueta } } : { disconnect: { id: etiqueta } };
             await tx.quadroCartao.update({ where: { id }, data: { etiquetas: vinculo } });
@@ -346,6 +347,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             const cor = campo(form, 'cor', 16).toLowerCase();
             if (!corHexEtiquetaQuadro.test(cor) && !Object.hasOwn(coresEtiquetasQuadro, cor)) throw new Error('Informe uma cor hexadecimal válida.');
             const chave = nome.toLocaleLowerCase('pt-BR').slice(0, 80);
+            if (usuario.role !== 'ADMIN' && tipoEtiquetaFinanceira({ chave, nome })) throw new Error('Atualize esta etiqueta pelo Financeiro.');
             const etiqueta = await tx.quadroEtiqueta.upsert({ where: { chave }, update: {}, create: { chave, nome, cor } });
             await tx.quadroCartao.update({ where: { id }, data: { etiquetas: { connect: { id: etiqueta.id } } } });
             await registrar(`Aplicou a etiqueta “${etiqueta.nome}”.`);
@@ -460,7 +462,7 @@ function lerDataEntrega(form: FormData) {
   return data;
 }
 
-async function atualizarVinculado(form: FormData, cartaoId: string, origem: string, autor: string) {
+async function atualizarVinculado(form: FormData, cartaoId: string, origem: string, autor: string, administrador: boolean) {
   const tipo = form.get('operacao');
   switch (tipo) {
     case 'entrega':
@@ -504,13 +506,16 @@ async function atualizarVinculado(form: FormData, cartaoId: string, origem: stri
       break;
     }
     case 'etiqueta': {
-      const etiqueta = await prisma.quadroEtiqueta.findUnique({ where: { id: identificador(form, 'etiqueta') }, select: { origemTrello: true } });
+      const etiqueta = await prisma.quadroEtiqueta.findUnique({ where: { id: identificador(form, 'etiqueta') },
+        select: { origemTrello: true, chave: true, nome: true } });
       if (!etiqueta?.origemTrello) throw new Error('Etiqueta indisponível no Trello.');
+      if (!administrador && tipoEtiquetaFinanceira(etiqueta)) throw new Error('Atualize esta etiqueta pelo Financeiro.');
       await alterarCartaoNoQuadroTrello(origem, { tipo, id: etiqueta.origemTrello, marcada: form.get('marcada') === '1' });
       break;
     }
     case 'criarEtiqueta': {
       const nome = campo(form, 'nome', 80);
+      if (!administrador && tipoEtiquetaFinanceira({ chave: '', nome })) throw new Error('Atualize esta etiqueta pelo Financeiro.');
       const cor = campo(form, 'cor', 16);
       if (!Object.hasOwn(coresEtiquetasQuadro, cor)) throw new Error('Selecione uma cor válida.');
       await alterarCartaoNoQuadroTrello(origem, { tipo, nome, cor });

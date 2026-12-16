@@ -19,7 +19,20 @@ export async function aplicarEtiquetasDePagamento(tx: Prisma.TransactionClient, 
     ...(parcelas.length > 1 && parcelas[0].baixa ? [etiquetaEntrada] : []),
     ...(parcelas.length && parcelas.every(parcela => parcela.baixa) ? [etiquetaTotal] : []),
   ];
+  const atuais = await tx.quadroEtiqueta.findMany({
+    where: { cartoes: { some: { id: cartaoId } }, OR: [
+      { chave: { in: etiquetasFinanceiras } }, { nome: { in: etiquetasFinanceiras, mode: 'insensitive' } },
+    ] }, select: { id: true, ...campos },
+  });
+  const remover = atuais.filter(etiqueta => {
+    const chave = tipoEtiquetaFinanceira(etiqueta) === 'entrada' ? etiquetaEntrada : etiquetaTotal;
+    return !chaves.includes(chave);
+  });
+  if (remover.length) await tx.quadroCartao.update({
+    where: { id: cartaoId }, data: { etiquetas: { disconnect: remover.map(({ id }) => ({ id })) } },
+  });
   for (const chave of chaves) {
+    if (atuais.some(etiqueta => tipoEtiquetaFinanceira(etiqueta) === (chave === etiquetaEntrada ? 'entrada' : 'total'))) continue;
     const etiqueta = await tx.quadroEtiqueta.upsert({
       where: { chave }, update: {}, create: { chave, nome: chave.toUpperCase(), cor: chave === etiquetaTotal ? 'green' : 'yellow' },
       select: { id: true },

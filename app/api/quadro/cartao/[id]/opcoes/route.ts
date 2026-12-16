@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { idQuadro } from '@/lib/quadro';
 import { obterUsuarioSessao } from '@/lib/sessao';
 import { privado } from '@/lib/whatsapp/acesso';
+import { tipoEtiquetaFinanceira } from '@/lib/etiquetasFinanceiras';
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const usuario = await obterUsuarioSessao();
@@ -18,10 +19,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const [colunas, etiquetas] = await Promise.all([
     prisma.quadroColuna.findMany({ where: { arquivada: false }, select: { id: true, nome: true },
       orderBy: [{ posicao: 'asc' }, { criadaEm: 'asc' }, { id: 'asc' }] }),
-    prisma.quadroEtiqueta.findMany({ select: { id: true, nome: true, cor: true }, orderBy: { nome: 'asc' } }),
+    prisma.quadroEtiqueta.findMany({ select: { id: true, nome: true, cor: true, chave: true }, orderBy: { nome: 'asc' } }),
   ]);
   return Response.json({
     original: cartao.colunaId, espelhos: cartao.espelhos.map(item => item.colunaId), colunas,
-    etiquetas: etiquetas.map(etiqueta => ({ ...etiqueta, marcada: cartao.etiquetas.some(item => item.id === etiqueta.id) })),
+    etiquetas: etiquetas.map(etiqueta => ({
+      id: etiqueta.id, nome: etiqueta.nome, cor: etiqueta.cor, marcada: cartao.etiquetas.some(item => item.id === etiqueta.id),
+      protegida: usuario?.role !== 'ADMIN' && Boolean(tipoEtiquetaFinanceira(etiqueta)),
+    })),
   }, { headers: privado });
 }

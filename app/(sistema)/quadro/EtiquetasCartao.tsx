@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { Pencil, Search, Tag } from 'lucide-react';
+import { LockKeyhole, Pencil, Search, Tag } from 'lucide-react';
 import { corEtiquetaQuadro, corHexEtiquetaQuadro, coresEtiquetasQuadro } from '@/lib/quadro';
 import { FormularioQuadro, SalvarQuadro } from './FormularioQuadro';
 import { tipoEtiquetaFinanceira } from '@/lib/etiquetasFinanceiras';
@@ -63,13 +63,16 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
   const resultados = disponiveis.filter(etiqueta => !chaves.has(etiqueta.id) && normalizar(etiqueta.nome).includes(normalizar(busca)));
   function opcao(etiqueta: Etiqueta, marcada: boolean) {
     const cor = corEtiquetaQuadro(etiqueta.cor);
+    const protegida = !administrador && Boolean(tipoEtiquetaFinanceira(etiqueta));
     if (arquivado) return <span key={etiqueta.id} style={cor.estilo} className={`rounded-md px-2 py-1 text-sm ${cor.classe}`}>{etiqueta.nome}</span>;
     return <div key={etiqueta.id} style={cor.estilo} className={`flex min-w-0 max-w-full items-center rounded-md ${cor.classe}`}>
     <FormularioQuadro operacao="etiqueta" cartao={cartao} className="min-w-0">
       <input name="etiqueta" type="hidden" value={etiqueta.id} />
       <input name="marcada" type="hidden" value={marcada ? '0' : '1'} />
-      <label className="flex cursor-pointer items-center gap-1.5 px-2 py-1 text-sm">
-        <input type="checkbox" className="shrink-0" checked={marcada} onChange={event => event.currentTarget.form?.requestSubmit()} />
+      <label title={protegida ? 'Etiqueta controlada pelo Financeiro' : undefined}
+        className="flex items-center gap-1.5 px-2 py-1 text-sm has-enabled:cursor-pointer">
+        {protegida ? <LockKeyhole size={14} aria-label="Etiqueta protegida" className="shrink-0" />
+          : <input type="checkbox" className="shrink-0" checked={marcada} onChange={event => event.currentTarget.form?.requestSubmit()} />}
         <span className="min-w-0">{etiqueta.nome}</span>
       </label>
     </FormularioQuadro>
