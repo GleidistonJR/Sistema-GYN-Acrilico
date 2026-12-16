@@ -86,7 +86,7 @@ export async function tokenBling() {
   }, { timeout: 15000 });
 }
 
-export async function bling<T>(token: string, caminho: string, corpo?: object): Promise<T> {
+export async function bling<T>(token: string, caminho: string, corpo?: object, respostaDireta = false): Promise<T> {
   const consultar = () => fetch(api + caminho, {
     method: corpo ? 'POST' : 'GET',
     headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': 'application/json', 'enable-jwt': '1' },
@@ -114,7 +114,8 @@ export async function bling<T>(token: string, caminho: string, corpo?: object): 
     }
     throw new ErroPlataforma(resposta.status, 'Bling', operacao, detalhe);
   }
-  return (await resposta.json()).data as T;
+  const dados = await resposta.json();
+  return (respostaDireta ? dados : dados.data) as T;
 }
 
 export async function formasPagamento(token: string) {

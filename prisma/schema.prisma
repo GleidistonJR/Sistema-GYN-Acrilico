@@ -103,6 +103,7 @@ model QuadroParcela {
   ordem Int
   vencimento String @db.VarChar(10)
   centavos Int
+  contaReceberBling String? @unique
   formaBling String?
   baixa String?
   pagoEm DateTime?

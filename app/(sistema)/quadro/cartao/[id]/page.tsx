@@ -15,6 +15,7 @@ import ContatosPedido from '../../ContatosPedido';
 import OrdemChecklist from '../../OrdemChecklist';
 import EtiquetasCartao from '../../EtiquetasCartao';
 import FinanceiroCartao from '../../FinanceiroCartao';
+import { recebimentosBlingAtivos } from '@/lib/integracoes/recebimentosBling';
 import { CriarEspelhoQuadro, LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro, SelecionarEntregaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
@@ -160,7 +161,8 @@ export default async function CartaoQuadro({ params, searchParams }: {
       <aside className="min-w-0 space-y-5">
         {podeGerenciarContatos && <ContatosPedido cartao={id} contatos={contatos} />}
         <FinanceiroCartao cartao={id} parcelas={cartao.parcelas} anexos={cartao.anexos} somenteLeitura={somenteLeitura}
-          administrador={usuario.role === 'ADMIN'} numeroBling={numeroBling} parcelasEditadas={cartao.parcelasEditadas} />
+          administrador={usuario.role === 'ADMIN'} numeroBling={numeroBling} parcelasEditadas={cartao.parcelasEditadas}
+          integrarRecebimentos={recebimentosBlingAtivos()} />
         <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura}
           podeEditar={!origem} administrador={usuario.role === 'ADMIN'} />
         <section className={secao}>

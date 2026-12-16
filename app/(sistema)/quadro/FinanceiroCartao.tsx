@@ -2,23 +2,50 @@
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
-import { Banknote, Check, Clock3, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
-import { alterarFinanceiroQuadro, editarParcelasQuadro } from './acoesFinanceiro';
+import { Banknote, Check, Clock3, CloudUpload, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
+import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, editarParcelasQuadro } from './acoesFinanceiro';
 import AnexosCartao from './AnexosCartao';
 import EnviarAnexo from './EnviarAnexo';
 import { SalvarQuadro } from './FormularioQuadro';
 
-type Parcela = { id: string; vencimento: string; centavos: number; baixa: string | null; pagoEm: Date | null };
+type Parcela = { id: string; vencimento: string; centavos: number; baixa: string | null; pagoEm: Date | null; contaReceberBling: string | null };
 type Anexo = { id: string; nome: string; mime: string; urlExterna: string | null; parcelaId: string | null; arquivoLocal: boolean };
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataPagamento = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
 const iconeParcela = 'grid size-8 shrink-0 place-items-center';
+
+function ConferirTotalBling({ cartao, total }: { cartao: string; total: number }) {
+  const [estado, conferir, pendente] = useActionState<{ total?: number; erro?: string }>(
+    () => conferirTotalFinanceiroBling(cartao), {});
+  const totalBling = estado.total;
+  const diferenca = totalBling === undefined ? 0 : total - totalBling;
+  return <form action={conferir} className="space-y-1">
+    <button type="submit" disabled={pendente} className="text-xs font-semibold text-info-ink hover:underline disabled:opacity-50">
+      {pendente ? 'Conferindo…' : 'Conferir total no Bling'}
+    </button>
+    {estado.erro && <p role="alert" className="text-xs text-danger-ink">{estado.erro}</p>}
+    {totalBling !== undefined && <p role="status" className={`text-xs ${diferenca ? 'text-warning-ink' : 'text-success-ink'}`}>
+      {diferenca === 0 ? 'As parcelas fecham com o total do pedido no Bling.'
+        : `Pedido no Bling: ${moeda.format(totalBling / 100)}. ${diferenca > 0 ? 'As parcelas excedem o pedido em' : 'Faltam'} ${moeda.format(Math.abs(diferenca) / 100)}${diferenca > 0 ? '.' : ' nas parcelas.'}`}
+    </p>}
+    {!!diferenca && <a className="block text-xs text-info-ink hover:underline" href={`/api/quadro/cartao/${cartao}/bling`}
+      target="_blank" rel="noopener noreferrer">Abrir pedido para ajustar itens e preços</a>}
+  </form>;
+}
 
 function Excluir({ rotulo }: { rotulo: string }) {
   const { pending } = useFormStatus();
   return <button type="submit" disabled={pending} aria-label={rotulo} title={rotulo}
     className={`${iconeParcela} rounded-lg text-danger-ink hover:bg-danger-soft disabled:opacity-50`}>
     <Trash2 size={17} aria-hidden="true" />
+  </button>;
+}
+
+function EnviarRecebimento() {
+  const { pending } = useFormStatus();
+  return <button type="submit" disabled={pending} aria-label="Sincronizar recebimento no Bling" title="Sincronizar recebimento no Bling"
+    className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted disabled:opacity-50`}>
+    <CloudUpload size={17} aria-hidden="true" />
   </button>;
 }
 
@@ -35,6 +62,7 @@ function Formulario({ cartao, operacao, parcela, children, edicao, aoSalvar }: {
   return <form action={enviar} className="flex flex-wrap items-center gap-2" onSubmit={evento => {
     if (operacao === 'removerPagamento' && !window.confirm('Remover o pagamento desta parcela? Ela voltará a ficar em aberto.')) evento.preventDefault();
     if (operacao === 'excluir' && !window.confirm('Excluir esta parcela? O total do cartão será recalculado.')) evento.preventDefault();
+    if (operacao === 'enviarRecebimento' && !window.confirm('Confirmar o envio desta baixa para Contas a Receber no Bling?')) evento.preventDefault();
   }}>
     {children}
     {estado.erro && <p role="alert" className="w-full text-sm text-danger-ink">{estado.erro}</p>}
@@ -55,9 +83,9 @@ function CamposParcela({ parcela }: { parcela?: Parcela }) {
   </>;
 }
 
-export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling, parcelasEditadas }: {
+export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling, parcelasEditadas, integrarRecebimentos }: {
   cartao: string; parcelas: Parcela[]; anexos: Anexo[]; somenteLeitura: boolean; administrador: boolean; numeroBling: string | null;
-  parcelasEditadas: boolean;
+  parcelasEditadas: boolean; integrarRecebimentos: boolean;
 }) {
   const [comprovantesAbertos, setComprovantesAbertos] = useState<string | null>(null);
   const [editando, setEditando] = useState<string | null>(null);
@@ -87,10 +115,12 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
         <div className="text-center"><dt className="text-muted">Pago</dt><dd className="font-semibold text-success-ink">{moeda.format(pago / 100)}</dd></div>
         <div className="text-right"><dt className="text-muted">Em aberto</dt><dd className="font-semibold">{moeda.format((total - pago) / 100)}</dd></div>
       </dl>
+      {numeroBling && <ConferirTotalBling key={total} cartao={cartao} total={total} />}
       <ol className="divide-y divide-line">
         {parcelas.map((parcela, indice) => {
           const comprovantes = anexos.filter(anexo => anexo.parcelaId === parcela.id);
-          const statusPago = parcela.pagoEm ? `Pago em ${dataPagamento.format(parcela.pagoEm)}` : 'Pago pela etiqueta';
+          const statusPago = parcela.contaReceberBling ? 'Pago e confirmado no Bling'
+            : parcela.pagoEm ? `Pago em ${dataPagamento.format(parcela.pagoEm)}` : 'Pago pela etiqueta';
           const aberto = comprovantesAbertos === parcela.id;
           const painelId = `comprovantes-${parcela.id}`;
           const rotuloComprovantes = somenteLeitura ? 'Ver comprovantes' : 'Anexar comprovante';
@@ -120,11 +150,15 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
                 {parcela.baixa && !somenteLeitura && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
                   <Excluir rotulo="Remover pagamento" />
                 </Formulario>}
+                {integrarRecebimentos && !somenteLeitura && parcela.baixa === 'manual' && !parcela.contaReceberBling
+                  && comprovantes.some(anexo => anexo.arquivoLocal) && <Formulario cartao={cartao} operacao="enviarRecebimento" parcela={parcela.id}>
+                  <EnviarRecebimento />
+                </Formulario>}
                 {!somenteLeitura && <button type="button" aria-label={`Editar parcela ${indice + 1}`} title="Editar parcela"
                   aria-expanded={editando === parcela.id} onClick={() => setEditando(editando === parcela.id ? null : parcela.id)}
                   className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted`}><Pencil size={16} aria-hidden="true" /></button>}
                 {!parcela.baixa && !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) && <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>
-                  <SalvarQuadro>Marcar como paga</SalvarQuadro>
+                  <SalvarQuadro>{integrarRecebimentos ? 'Registrar no Bling' : 'Marcar como paga'}</SalvarQuadro>
                 </Formulario>}
               </div>
             </div>

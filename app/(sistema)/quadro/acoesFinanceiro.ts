@@ -7,8 +7,20 @@ import { aplicarEtiquetasDePagamento, bloquearFinanceiro, importarParcelasQuadro
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { idQuadro } from '@/lib/quadro';
+import { ErroPlataforma, tokenBling } from '@/lib/integracoes/bling';
+import { conferirEstornoBling, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+export async function conferirTotalFinanceiroBling(id: string) {
+  await exigirUsuario(PERFIS_QUADRO);
+  if (!idQuadro(id)) return { erro: 'Cartão indisponível.' };
+  try {
+    return { total: await totalPedidoBling(prisma, id) };
+  } catch (erro) {
+    return { erro: erro instanceof RecebimentoBlingIndisponivel ? erro.message : 'Não foi possível conferir o total do pedido no Bling.' };
+  }
+}
 
 export async function editarParcelasQuadro(id: string, form: FormData) {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
@@ -34,7 +46,7 @@ export async function editarParcelasQuadro(id: string, form: FormData) {
         atividade = `Adicionou uma parcela de ${moeda.format(centavos / 100)} com vencimento em ${vencimento.split('-').reverse().join('/')}.`;
       } else {
         const atual = await tx.quadroParcela.findFirst({ where: { id: String(parcela), cartaoId: id },
-          select: { id: true, centavos: true, baixa: true, _count: { select: { comprovantes: true } } } });
+          select: { id: true, centavos: true, baixa: true, contaReceberBling: true, _count: { select: { comprovantes: true } } } });
         if (!atual) return 'Parcela indisponível.';
         if (operacao === 'excluir') {
           if (atual.baixa) return 'Remova o pagamento antes de excluir a parcela.';
@@ -43,6 +55,7 @@ export async function editarParcelasQuadro(id: string, form: FormData) {
           atividade = `Excluiu uma parcela de ${moeda.format(atual.centavos / 100)}.`;
         } else {
           if (atual.centavos === centavos) return '';
+          if (atual.contaReceberBling) return 'Estorne o recebimento no Bling e remova a baixa do cartão antes de alterar o valor.';
           if (String(atual.centavos) !== form.get('centavosAnteriores')) return 'O valor mudou em outra sessão. Reabra a edição e confira o valor atual.';
           await tx.quadroParcela.update({ where: { id: atual.id }, data: { centavos } });
           atividade = `Alterou o valor de uma parcela${atual.baixa ? ' paga' : ''} de ${moeda.format(atual.centavos / 100)} para ${moeda.format(centavos / 100)}.`;
@@ -78,24 +91,37 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
   }
   const parcela = form.get('parcela');
   const anexo = form.get('anexo');
-  if (!idQuadro(parcela) || (operacao !== 'baixar' && operacao !== 'removerPagamento' && operacao !== 'vincular')
+  if (!idQuadro(parcela) || (operacao !== 'baixar' && operacao !== 'enviarRecebimento' && operacao !== 'removerPagamento' && operacao !== 'vincular')
     || (operacao === 'vincular' && !idQuadro(anexo))) return { erro: 'Confira a parcela e o comprovante.' };
   if (operacao === 'removerPagamento' && usuario.role !== 'ADMIN') {
     return { erro: 'Apenas administradores podem remover pagamentos.' };
   }
+  const enviarRecebimento = operacao === 'enviarRecebimento';
+  const ativo = recebimentosBlingAtivos();
+  if (enviarRecebimento && !ativo) return { erro: 'A sincronização de recebimentos do Bling está desativada.' };
   try {
+    const token = ativo && (operacao === 'baixar' || enviarRecebimento) ? await tokenBling() : null;
     const erro = await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
-      const registro = await tx.quadroParcela.findFirst({ where: { id: parcela, cartaoId: id }, select: { ordem: true, baixa: true } });
+      const registro = await tx.quadroParcela.findFirst({ where: { id: parcela, cartaoId: id } });
       if (!registro) return 'Parcela indisponível.';
       if (operacao !== 'vincular') {
-        const baixar = operacao === 'baixar';
-        if (Boolean(registro.baixa) === baixar) return '';
+        const baixar = operacao !== 'removerPagamento';
+        if (enviarRecebimento) {
+          if (registro.baixa !== 'manual') return 'Apenas baixas registradas manualmente podem ser enviadas ao Bling.';
+          if (registro.contaReceberBling) return '';
+        } else if (Boolean(registro.baixa) === baixar) return '';
         if (baixar && !await tx.quadroAnexo.findFirst({
           where: { cartaoId: id, parcelaId: parcela, arquivoLocal: true }, select: { id: true },
         })) return 'Anexe um comprovante antes de marcar a parcela como paga.';
+        if (token && await tx.quadroParcela.count({ where: { cartaoId: id, vencimento: registro.vencimento,
+          centavos: registro.centavos, formaBling: registro.formaBling } }) !== 1) {
+          return 'Há parcelas iguais no cartão. Confira o vínculo no Bling antes de registrar a baixa.';
+        }
+        if (!baixar && registro.contaReceberBling) await conferirEstornoBling(tx, id, registro);
+        const contaReceberBling = token ? await sincronizarBaixaBling(tx, token, id, registro) : null;
         await tx.quadroParcela.update({ where: { id: parcela },
-          data: { baixa: baixar ? 'manual' : null, pagoEm: baixar ? new Date() : null } });
+          data: { baixa: baixar ? 'manual' : null, pagoEm: baixar ? registro.pagoEm ?? new Date() : null, contaReceberBling } });
         await aplicarEtiquetasDePagamento(tx, id);
       } else {
         const alterado = await tx.quadroAnexo.updateMany({
@@ -105,16 +131,24 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
         if (!alterado.count) return 'Esse anexo já foi vinculado ou está indisponível.';
       }
       const acao = operacao === 'baixar' ? 'Registrou o pagamento'
-        : operacao === 'removerPagamento' ? 'Removeu o pagamento' : 'Vinculou um comprovante';
+        : operacao === 'removerPagamento' ? 'Removeu o pagamento'
+          : enviarRecebimento ? 'Sincronizou o pagamento com o Bling' : 'Vinculou um comprovante';
       await tx.quadroComentario.create({ data: { cartaoId: id, ...dadosAtividadeQuadro(usuario, `${acao} na parcela ${registro.ordem + 1}.`) } });
       return '';
-    });
+    }, { timeout: token || operacao === 'removerPagamento' ? 55_000 : 5_000 });
     if (!erro) {
       revalidatePath('/quadro');
       revalidatePath(`/quadro/cartao/${id}`);
     }
     return { erro };
-  } catch {
+  } catch (erro) {
+    if (erro instanceof RecebimentoBlingIndisponivel) return { erro: erro.message };
+    if (erro instanceof ErroPlataforma && [401, 403].includes(erro.status)) {
+      return { erro: 'Confira se o aplicativo do Bling tem permissão para acessar Contas a Receber e reconecte a integração.' };
+    }
+    if (ativo && operacao !== 'vincular') {
+      return { erro: 'O Bling não confirmou a operação. Confira o recebimento antes de tentar novamente.' };
+    }
     return { erro: 'Não foi possível atualizar o financeiro do cartão.' };
   }
 }
