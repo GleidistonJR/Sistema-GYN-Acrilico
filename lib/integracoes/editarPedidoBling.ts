@@ -13,6 +13,7 @@ const centavos = (valor: number) => Math.round(valor * 100);
 const somarItens = (itens: { quantidade: number; valor: number }[]) => itens.reduce((s, i) => s + Math.round(i.quantidade * centavos(i.valor)), 0);
 const revisaoPedido = (pedido: unknown, descricao: string) => createHash('sha256').update(JSON.stringify([pedido, descricao])).digest('hex');
 const erro = (mensagem: string): never => { throw new RecebimentoBlingIndisponivel(mensagem); };
+const textoBling = (texto: unknown) => typeof texto === 'string' ? texto.replace(/\r\n?/g, '\n').trim() : '';
 const dataValida = (data: unknown): data is string => typeof data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data)
   && data >= '0001-01-01' && new Date(data).toJSON()?.slice(0, 10) === data;
 const buscarDescricao = async (tx: Prisma.TransactionClient, id: string) =>
@@ -107,13 +108,18 @@ export async function gravarEditorPedidoBling(tx: Prisma.TransactionClient, toke
     ...(dataValida(pedido.dataSaida) ? { dataSaida: pedido.dataSaida } : {}) };
   await estornarContasParaEditarPedido(token, pedido, contas, dados.confirmarRecebimentos, aoIniciarAlteracoes);
   await bling(token, '/pedidos/vendas/' + pedido.id, parcial ? campos : { ...pedido, ...campos }, { metodo: parcial ? 'PATCH' : 'PUT' });
-  const confirmado = await localizarPedido(tx, token, cartao);
   const assinatura = (ps: { forma: number; data: string; valor: number }[]) => ps.map(p => `${p.data}/${p.forma}/${centavos(p.valor)}`).sort().join('|');
   const assinaturaItens = (itens: { codigo?: string; descricao?: string; quantidade: number; valor: number }[]) => itens.map(i =>
     JSON.stringify([i.codigo ?? '', i.descricao ?? '', i.quantidade, centavos(i.valor)])).sort().join('|');
-  if (confirmado.contato?.id !== dados.contato || (confirmado.observacoes ?? '') !== dados.descricao || centavos(Number(confirmado.total)) !== total
-    || assinaturaItens(itensDoPedido(confirmado)) !== assinaturaItens(itens)
-    || assinatura(dados.parcelas.map(p => ({ ...p, data: p.vencimento }))) !== assinatura((confirmado.parcelas ?? []).map(p => ({
-      forma: p.formaPagamento?.id ?? 0, data: p.dataVencimento, valor: p.valor,
-    })))) erro('O Bling ainda não confirmou o pedido atualizado. Confira os dados antes de repetir.');
+  for (const espera of [0, 750, 1500, 3000, 4000]) {
+    if (espera) await new Promise(resolve => setTimeout(resolve, espera));
+    const confirmado = await bling<typeof pedido>(token, '/pedidos/vendas/' + pedido.id);
+    if (confirmado.id === pedido.id && confirmado.numero === pedido.numero && confirmado.contato?.id === dados.contato
+      && textoBling(confirmado.observacoes) === textoBling(dados.descricao) && centavos(Number(confirmado.total)) === total
+      && assinaturaItens(itensDoPedido(confirmado)) === assinaturaItens(itens)
+      && assinatura(dados.parcelas.map(p => ({ ...p, data: p.vencimento }))) === assinatura((confirmado.parcelas ?? []).map(p => ({
+        forma: p.formaPagamento?.id ?? 0, data: p.dataVencimento, valor: p.valor,
+      })))) return;
+  }
+  erro('O Bling recebeu a alteração, mas ainda não confirmou todos os dados. Sincronize o cartão para conferir a situação antes de salvar novamente.');
 }

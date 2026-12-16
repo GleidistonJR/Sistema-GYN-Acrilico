@@ -22,7 +22,7 @@ export async function conferirDestinoFormas(token: string, ids: number[]) {
   return formas;
 }
 
-export async function garantirContasDaVenda(token: string, id: string, numero: string, jaLancadas = false) {
+export async function garantirContasDaVenda(token: string, id: string, numero: string, jaLancadas = false, confirmarLancamento = false) {
   const rota = '/pedidos/vendas/' + id;
   const lerVenda = async () => {
     const venda = await bling<Venda>(token, rota);
@@ -81,6 +81,16 @@ export async function garantirContasDaVenda(token: string, id: string, numero: s
       if (anterior === esperado || assinatura(atualizada) !== esperado) throw new Error('A troca para Dinheiro ainda não foi confirmada no Bling.');
       venda = atualizada;
       await lancar();
+    }
+    if (confirmarLancamento) {
+      for (const espera of [500, 1000, 2000, 3500]) {
+        await new Promise(resolve => setTimeout(resolve, espera));
+        const confirmadas = await contasLidas(venda);
+        if (confirmadas.map(c => chave(c.vencimento, c.valor, c.formaPagamento?.id)).sort().join('|') === assinatura(venda)) {
+          return parcelasDoCartao();
+        }
+      }
+      throw new Error('O Bling aceitou o lançamento e ainda está disponibilizando as contas a receber.');
     }
   }
   return parcelasDoCartao();

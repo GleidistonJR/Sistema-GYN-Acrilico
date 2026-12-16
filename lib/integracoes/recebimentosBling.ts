@@ -59,13 +59,50 @@ export async function totalPedidoBling(tx: Pick<Prisma.TransactionClient, 'quadr
 type PlanoParcela = { vencimento: string; centavos: number; formaBling: string | null };
 const chavePlano = (p: PlanoParcela) => JSON.stringify([p.vencimento, p.centavos, p.formaBling]);
 
+export async function atenderPedidoQuitadoBling(tx: Prisma.TransactionClient, token: string, cartaoId: string) {
+  const parcelas = await tx.quadroParcela.findMany({ where: { cartaoId }, select: {
+    baixa: true, contaReceberBling: true, vencimento: true, centavos: true, formaBling: true,
+  } });
+  if (!parcelas.length || parcelas.some(p => !p.baixa || !p.contaReceberBling)) return '';
+  const pedido = await localizarPedido(tx, token, cartaoId);
+  if (pedido.situacao?.valor === 1) return 'Pedido Atendido no Bling.';
+  if (![0, 3, 7, 8].includes(pedido.situacao?.valor ?? -1) || !planoValido(pedido)) {
+    throw new RecebimentoBlingIndisponivel('Confira a situação do pedido no Bling.');
+  }
+  const plano = (pedido.parcelas ?? []).map(p => chavePlano({
+    vencimento: p.dataVencimento, centavos: cents(p.valor), formaBling: String(p.formaPagamento?.id),
+  })).sort();
+  if (JSON.stringify(plano) !== JSON.stringify(parcelas.map(chavePlano).sort())) {
+    throw new RecebimentoBlingIndisponivel('O parcelamento do cartão diverge do pedido.');
+  }
+  for (const parcela of parcelas) {
+    const conta = await bling<Conta>(token, '/contas/receber/' + parcela.contaReceberBling);
+    const origem = conta.origem;
+    const pertence = origem?.tipoOrigem === 'venda' && origem.id === pedido.id
+      || origem?.tipoOrigem === 'notafiscal' && idValido(pedido.notaFiscal?.id) && origem.id === pedido.notaFiscal.id;
+    if (!pertence || String(conta.id) !== parcela.contaReceberBling || conta.situacao !== 2 || cents(conta.saldo) !== 0
+      || chavePlano({ vencimento: conta.vencimento, centavos: cents(conta.valor), formaBling: String(conta.formaPagamento?.id) }) !== chavePlano(parcela)) {
+      throw new RecebimentoBlingIndisponivel('O Bling ainda não confirmou a quitação de todas as contas do pedido.');
+    }
+  }
+  const rota = '/pedidos/vendas/' + pedido.id;
+  // Situação Atendido verificada na conta Bling da Goiânia Acrílico.
+  await bling(token, rota + '/situacoes/9', undefined, { metodo: 'PATCH' });
+  for (const espera of [0, 750, 1500]) {
+    if (espera) await new Promise(resolve => setTimeout(resolve, espera));
+    if ((await bling<Pedido>(token, rota)).situacao?.valor === 1) return 'Pedido marcado como Atendido no Bling.';
+  }
+  throw new RecebimentoBlingIndisponivel('O Bling ainda não confirmou a situação Atendido.');
+}
+
 function planoValido(pedido: Pedido) {
   return Boolean(pedido.parcelas?.length && pedido.parcelas.every(p => /^\d{4}-\d{2}-\d{2}$/.test(p.dataVencimento)
     && idValido(p.formaPagamento?.id) && Number.isSafeInteger(cents(p.valor)) && cents(p.valor) > 0 && cents(p.valor) <= 2147483647)
     && cents(pedido.total) === pedido.parcelas.reduce((soma, p) => soma + cents(p.valor), 0));
 }
 
-export async function sincronizarPlanoDoBling(tx: Prisma.TransactionClient, token: string, cartaoId: string, usuarioId?: string) {
+export async function sincronizarPlanoDoBling(tx: Prisma.TransactionClient, token: string, cartaoId: string, usuarioId?: string,
+  confirmarLancamento = false) {
   const pedido = await localizarPedido(tx, token, cartaoId);
   if (!planoValido(pedido)) {
     const total = cents(pedido.total);
@@ -95,7 +132,7 @@ export async function sincronizarPlanoDoBling(tx: Prisma.TransactionClient, toke
   const semCorrespondencia = () => protegidas.some(p => !plano.some(novo => chavePlano(novo) === chavePlano(p)));
   if (semCorrespondencia()) throw new RecebimentoBlingIndisponivel('O plano do Bling diverge de parcelas com baixa ou comprovante no cartão.');
   const lancadasAgora = !contas.length;
-  if (lancadasAgora) plano = await garantirContasDaVenda(token, String(pedido.id), String(pedido.numero));
+  if (lancadasAgora) plano = await garantirContasDaVenda(token, String(pedido.id), String(pedido.numero), false, confirmarLancamento);
   const restantes = [...atuais];
   const pares = plano.map(dados => {
     const indice = restantes.findIndex(p => chavePlano(p) === chavePlano(dados));

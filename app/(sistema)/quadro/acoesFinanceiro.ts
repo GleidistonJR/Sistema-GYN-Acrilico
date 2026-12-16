@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import type { Prisma } from '@prisma/client';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
 import { aplicarEtiquetasDePagamento, bloquearFinanceiro } from '@/lib/integracoes/financeiroQuadro';
@@ -10,7 +11,18 @@ import { idQuadro } from '@/lib/quadro';
 import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { ErroPlataforma, tokenBling } from '@/lib/integracoes/bling';
 import { gravarEditorPedidoBling, lerEditorPedidoBling } from '@/lib/integracoes/editarPedidoBling';
-import { estornarRecebimentoBling, PlanoBlingIncompleto, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, sincronizarPlanoDoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
+import { atenderPedidoQuitadoBling, estornarRecebimentoBling, PlanoBlingIncompleto, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, sincronizarPlanoDoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
+
+async function atualizarSituacaoQuitacao(tx: Prisma.TransactionClient, token: string, id: string) {
+  try {
+    return { mensagem: await atenderPedidoQuitadoBling(tx, token, id) };
+  } catch (falha) {
+    if (falha instanceof ErroPlataforma && [401, 403].includes(falha.status)) {
+      return { aviso: 'Pagamento confirmado. O Bling recusou a alteração de situação. Confira as permissões da integração.' };
+    }
+    return { aviso: 'Pagamento confirmado, mas a situação Atendido está pendente. Use Sincronizar com Bling para tentar novamente.' };
+  }
+}
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const prazoValido = (data: string) => /^\d{4}-\d{2}-\d{2}$/.test(data) && data >= '0001-01-01'
@@ -73,7 +85,7 @@ export async function salvarEditorPedidoQuadro(id: string, form: FormData) {
       pedidoAtualizado = true;
       await tx.quadroAnexo.updateMany({ where: { cartaoId: id, parcelaId: { not: null } }, data: { parcelaId: null } });
       await tx.quadroParcela.deleteMany({ where: { cartaoId: id } });
-      await sincronizarPlanoDoBling(tx, token, id, usuario.id);
+      await sincronizarPlanoDoBling(tx, token, id, usuario.id, true);
       await tx.quadroCartao.update({ where: { id }, data: { descricao } });
       await aplicarEtiquetasDePagamento(tx, id);
       await tx.quadroComentario.create({ data: { cartaoId: id,
@@ -115,12 +127,14 @@ export async function sincronizarPedidoQuadro(id: string) {
       await aplicarEtiquetasDePagamento(tx, id);
       await tx.quadroComentario.create({ data: { cartaoId: id,
         ...dadosAtividadeQuadro(usuario, `Sincronizou o pedido do Bling. Parcelas: ${dados.parcelas}. Pagamentos confirmados: ${dados.confirmadas}.`) } });
-      return dados;
+      const situacao: { mensagem?: string; aviso?: string } = recebimentosBlingAtivos()
+        ? await atualizarSituacaoQuitacao(tx, token, id) : {};
+      return { ...dados, situacao };
     }, { timeout: 55_000 });
     revalidatePath('/quadro');
     revalidatePath('/atendimento');
     revalidatePath(`/quadro/cartao/${id}`);
-    return { mensagem: `${resultado.parcelas} parcela(s) sincronizada(s). ${resultado.confirmadas} pagamento(s) confirmado(s) no Bling.${resultado.lancadasAgora ? ' Contas a receber lançadas.' : ''}` };
+    return { mensagem: `${resultado.parcelas} parcela(s) sincronizada(s). ${resultado.confirmadas} pagamento(s) confirmado(s) no Bling.${resultado.lancadasAgora ? ' Contas a receber lançadas.' : ''}${resultado.situacao.mensagem ? ' ' + resultado.situacao.mensagem : ''}`, aviso: resultado.situacao.aviso };
   } catch (erro) {
     if (erro instanceof PlanoBlingIncompleto) return { ajuste: true };
     if (erro instanceof RecebimentoBlingIndisponivel) return { erro: erro.message };
@@ -201,6 +215,7 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
   const enviarRecebimento = operacao === 'enviarRecebimento';
   const ativo = recebimentosBlingAtivos();
   if (enviarRecebimento && !ativo) return { erro: 'A sincronização de recebimentos do Bling está desativada.' };
+  let situacao: { mensagem?: string; aviso?: string } = {};
   try {
     const token = ativo && (operacao === 'baixar' || enviarRecebimento) ? await tokenBling() : null;
     const erro = await prisma.$transaction(async tx => {
@@ -225,6 +240,7 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
         await tx.quadroParcela.update({ where: { id: parcela },
           data: { baixa: baixar ? 'manual' : null, pagoEm: baixar ? registro.pagoEm ?? new Date() : null, contaReceberBling } });
         await aplicarEtiquetasDePagamento(tx, id);
+        if (token) situacao = await atualizarSituacaoQuitacao(tx, token, id);
       } else {
         const alterado = await tx.quadroAnexo.updateMany({
           where: { id: String(anexo), cartaoId: id, parcelaId: null, arquivoLocal: true },
@@ -242,7 +258,7 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
       revalidatePath('/quadro');
       revalidatePath(`/quadro/cartao/${id}`);
     }
-    return { erro };
+    return { erro, ...situacao };
   } catch (erro) {
     if (erro instanceof RecebimentoBlingIndisponivel) return { erro: erro.message };
     if (erro instanceof ErroPlataforma && [401, 403].includes(erro.status)) {

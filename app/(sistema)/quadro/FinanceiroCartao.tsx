@@ -17,7 +17,7 @@ const dataPagamento = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_
 const iconeParcela = 'grid size-8 shrink-0 place-items-center';
 
 function SincronizarBling({ cartao, abrirAjuste }: { cartao: string; abrirAjuste: () => void }) {
-  const [estado, sincronizar, pendente] = useActionState<{ erro?: string; mensagem?: string }>(async () => {
+  const [estado, sincronizar, pendente] = useActionState<{ erro?: string; mensagem?: string; aviso?: string }>(async () => {
     const resultado = await sincronizarPedidoQuadro(cartao);
     if (resultado.ajuste) abrirAjuste();
     return resultado;
@@ -28,6 +28,7 @@ function SincronizarBling({ cartao, abrirAjuste }: { cartao: string; abrirAjuste
       {pendente ? 'Sincronizando…' : 'Sincronizar com Bling'}
     </button>
     {estado.erro && <p role="alert" className="text-xs text-danger-ink">{estado.erro}</p>}
+    {estado.aviso && <p role="status" className="text-xs text-warning-ink">{estado.aviso}</p>}
     {estado.mensagem && <p role="status" className="text-xs text-success-ink">{estado.mensagem}</p>}
   </form>;
 }
@@ -78,7 +79,7 @@ function EnviarRecebimento() {
 function Formulario({ cartao, operacao, parcela, children, edicao, aoSalvar }: {
   cartao: string; operacao: string; parcela?: string; children: ReactNode; edicao?: boolean; aoSalvar?: () => void;
 }) {
-  const [estado, enviar] = useActionState(async (_: { erro: string }, dados: FormData) => {
+  const [estado, enviar] = useActionState<{ erro: string; aviso?: string; mensagem?: string }, FormData>(async (_, dados) => {
     dados.set('operacao', operacao);
     if (parcela) dados.set('parcela', parcela);
     const resultado = await (edicao ? editarParcelasQuadro : alterarFinanceiroQuadro)(cartao, dados);
@@ -92,6 +93,8 @@ function Formulario({ cartao, operacao, parcela, children, edicao, aoSalvar }: {
   }}>
     {children}
     {estado.erro && <p role="alert" className="w-full text-sm text-danger-ink">{estado.erro}</p>}
+    {estado.aviso && <p role="status" className="w-full text-sm text-warning-ink">{estado.aviso}</p>}
+    {estado.mensagem && <p role="status" className="w-full text-sm text-success-ink">{estado.mensagem}</p>}
   </form>;
 }
 

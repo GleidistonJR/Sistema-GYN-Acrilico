@@ -1,7 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
+import { Check, LoaderCircle, Plus, Trash2, X } from 'lucide-react';
 import { BuscaBling, distribuirParcelas } from '../orcamentos/ModalGerarVenda';
 import { carregarEditorPedidoQuadro, salvarEditorPedidoQuadro } from './acoesFinanceiro';
 
@@ -27,12 +27,10 @@ function FormularioPedido({ cartao, dados, fechar }: { cartao: string; dados: Da
       ? plano : distribuirParcelas(plano, total);
   });
   const seq = useRef(dados.parcelas.length + 1);
-  const confirmacao = useRef<HTMLInputElement>(null);
-  const [estado, salvar, pendente] = useActionState(async (_: { erro: string }, form: FormData) => {
+  const [estado, salvar, pendente] = useActionState(async (_: { erro: string; salvo: boolean }, form: FormData) => {
     const resultado = await salvarEditorPedidoQuadro(cartao, form);
-    if (!resultado.erro) fechar();
-    return resultado;
-  }, { erro: '' });
+    return { ...resultado, salvo: !resultado.erro };
+  }, { erro: '', salvo: false });
   const total = somarItens(itens) + dados.ajuste;
   const totalParcelas = parcelas.reduce((s, p) => s + centavos(p.valor), 0);
   const atualizarItens = (proximos: typeof itens) => {
@@ -45,12 +43,21 @@ function FormularioPedido({ cartao, dados, fechar }: { cartao: string; dados: Da
   const alterarParcela = (chave: number, dados: Partial<(typeof parcelas)[number]>) =>
     setParcelas(atuais => atuais.map(p => p.chave === chave ? { ...p, ...dados } : p));
 
-  return <form action={salvar} className="space-y-4" onSubmit={e => {
-    if (!dados.temRecebimentos) return;
-    if (!window.confirm('Estornar os recebimentos deste pedido no Bling e gerar novas contas em aberto?')) e.preventDefault();
-    else if (confirmacao.current) confirmacao.current.value = 'sim';
+  if (estado.salvo) return <div className="space-y-4 p-5">
+    <p role="status" className="flex items-start gap-2 text-success-ink"><Check size={20} aria-hidden="true" />
+      Pedido salvo no Bling. Contas a receber e parcelas do cartão sincronizadas.
+    </p>
+    <button type="button" className={acao} autoFocus onClick={fechar}>Fechar</button>
+  </div>;
+
+  return <form className="space-y-4" aria-busy={pendente} onSubmit={e => {
+    e.preventDefault();
+    if (pendente || dados.bloqueio) return;
+    if (dados.temRecebimentos && !window.confirm('Estornar os recebimentos deste pedido no Bling e gerar novas contas em aberto?')) return;
+    const form = new FormData(e.currentTarget);
+    if (dados.temRecebimentos) form.set('confirmarRecebimentos', 'sim');
+    startTransition(() => salvar(form));
   }}>
-    <input ref={confirmacao} type="hidden" name="confirmarRecebimentos" />
     <input type="hidden" name="revisaoPedido" value={dados.revisao} />
     <input type="hidden" name="contato" value={contato.id} />
     {dados.bloqueio && <p role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning-ink">{dados.bloqueio}</p>}
@@ -125,6 +132,10 @@ function FormularioPedido({ cartao, dados, fechar }: { cartao: string; dados: Da
     {estado.erro && <p role="alert" className="px-5 text-sm text-danger-ink">{estado.erro}</p>}
     {descricao.length > 4000 && <p role="status" className="px-5 text-sm text-warning-ink">Reduza a descrição para até 4.000 caracteres.</p>}
     <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface p-4">
+      {pendente && <p role="status" className="flex w-full items-center gap-2 text-sm text-info-ink">
+        <LoaderCircle size={17} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        Aguardando o Bling confirmar o pedido e as contas a receber…
+      </p>}
       <p className="text-sm">Total <strong>{moeda.format(total / 100)}</strong> · <span className={total !== totalParcelas ? 'text-warning-ink' : 'text-muted'}>Parcelas {moeda.format(totalParcelas / 100)}</span></p>
       <div className="flex gap-2">
         <button type="button" className={acao} disabled={pendente} onClick={fechar}>Cancelar</button>
