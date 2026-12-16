@@ -3,16 +3,56 @@
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Banknote, Check, Clock3, CloudUpload, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
-import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, editarParcelasQuadro } from './acoesFinanceiro';
+import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, editarParcelasQuadro, reparcelarNoBling } from './acoesFinanceiro';
 import AnexosCartao from './AnexosCartao';
 import EnviarAnexo from './EnviarAnexo';
 import { SalvarQuadro } from './FormularioQuadro';
 
-type Parcela = { id: string; vencimento: string; centavos: number; baixa: string | null; pagoEm: Date | null; contaReceberBling: string | null };
+type Parcela = { id: string; vencimento: string; centavos: number; baixa: string | null; pagoEm: Date | null;
+  contaReceberBling: string | null; formaBling: string | null };
 type Anexo = { id: string; nome: string; mime: string; urlExterna: string | null; parcelaId: string | null; arquivoLocal: boolean };
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataPagamento = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
 const iconeParcela = 'grid size-8 shrink-0 place-items-center';
+
+function ReajustarParcelas({ cartao, parcelas, fechar }: { cartao: string; parcelas: Parcela[]; fechar: () => void }) {
+  const formas = [...new Set(parcelas.flatMap(p => p.formaBling ?? []))];
+  const [linhas, setLinhas] = useState(() => parcelas.map(p => ({
+    id: p.id, vencimento: p.vencimento, valor: (p.centavos / 100).toFixed(2).replace('.', ','), forma: p.formaBling ?? '',
+  })));
+  const [estado, salvar, pendente] = useActionState(async (_: { erro: string }, dados: FormData) => {
+    const resultado = await reparcelarNoBling(cartao, dados);
+    if (!resultado.erro) fechar();
+    return resultado;
+  }, { erro: '' });
+  const campo = 'min-w-0 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm';
+  return <form action={salvar} className="space-y-2 rounded-lg border border-line p-2">
+    <input type="hidden" name="revisao" value={JSON.stringify(parcelas.map(p => [p.id, p.centavos, p.vencimento, p.formaBling]))} />
+    {linhas.map((linha, i) => <div key={linha.id} className="flex flex-wrap items-center gap-1.5">
+      <input className={`${campo} w-24`} aria-label={`Valor da parcela ${i + 1}`} name="valor" inputMode="decimal" required value={linha.valor}
+        onChange={evento => setLinhas(linhas.map(l => l.id === linha.id ? { ...l, valor: evento.target.value } : l))} />
+      <input className={campo} aria-label={`Vencimento da parcela ${i + 1}`} name="vencimento" type="date" required value={linha.vencimento}
+        onChange={evento => setLinhas(linhas.map(l => l.id === linha.id ? { ...l, vencimento: evento.target.value } : l))} />
+      {formas.length === 1 ? <input type="hidden" name="forma" value={formas[0]} />
+        : <select className={campo} aria-label={`Forma da parcela ${i + 1}`} name="forma" required value={linha.forma}
+          onChange={evento => setLinhas(linhas.map(l => l.id === linha.id ? { ...l, forma: evento.target.value } : l))}>
+          <option value="" disabled>Forma no Bling</option>
+          {formas.map(forma => <option key={forma} value={forma}>Forma #{forma}</option>)}
+        </select>}
+      <button type="button" title="Excluir do plano" aria-label={`Excluir parcela ${i + 1} do plano`}
+        disabled={linhas.length === 1 || pendente} onClick={() => setLinhas(linhas.filter(l => l.id !== linha.id))}
+        className={`${iconeParcela} text-danger-ink disabled:opacity-40`}><Trash2 size={16} aria-hidden="true" /></button>
+    </div>)}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={linhas.length >= 50 || pendente || !formas.length}
+        onClick={() => setLinhas([...linhas, { id: crypto.randomUUID(), vencimento: linhas.at(-1)?.vencimento ?? '', valor: '', forma: formas.length === 1 ? formas[0] : '' }])}
+        className="text-sm font-semibold text-info-ink disabled:opacity-50">Adicionar parcela</button>
+      <SalvarQuadro>Salvar no Bling</SalvarQuadro>
+      <button type="button" disabled={pendente} onClick={fechar} className="text-sm text-muted">Cancelar</button>
+    </div>
+    {estado.erro && <p role="alert" className="text-sm text-danger-ink">{estado.erro}</p>}
+  </form>;
+}
 
 function ConferirTotalBling({ cartao, total }: { cartao: string; total: number }) {
   const [estado, conferir, pendente] = useActionState<{ total?: number; erro?: string }>(
@@ -60,7 +100,7 @@ function Formulario({ cartao, operacao, parcela, children, edicao, aoSalvar }: {
     return resultado;
   }, { erro: '' });
   return <form action={enviar} className="flex flex-wrap items-center gap-2" onSubmit={evento => {
-    if (operacao === 'removerPagamento' && !window.confirm('Remover o pagamento desta parcela? Ela voltará a ficar em aberto.')) evento.preventDefault();
+    if (operacao === 'removerPagamento' && !window.confirm('Estornar o recebimento desta parcela? A baixa será removida do cartão assim que o Bling confirmar a reabertura da conta.')) evento.preventDefault();
     if (operacao === 'excluir' && !window.confirm('Excluir esta parcela? O total do cartão será recalculado.')) evento.preventDefault();
     if (operacao === 'enviarRecebimento' && !window.confirm('Confirmar o envio desta baixa para Contas a Receber no Bling?')) evento.preventDefault();
   }}>
@@ -98,13 +138,17 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
   const total = parcelas.reduce((soma, parcela) => soma + parcela.centavos, 0);
   const pago = parcelas.reduce((soma, parcela) => soma + (parcela.baixa ? parcela.centavos : 0), 0);
   const disponiveis = anexos.filter(anexo => !anexo.parcelaId && anexo.arquivoLocal);
+  const planoIntegrado = integrarRecebimentos && Boolean(numeroBling);
   return <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
     <header className="flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 font-bold"><Banknote size={18} aria-hidden="true" /> Financeiro</h2>
-      {!somenteLeitura && <button type="button" title="Adicionar parcela" aria-label="Adicionar parcela"
+      {!somenteLeitura && planoIntegrado && !!parcelas.length && <button type="button"
+        onClick={() => setEditando(editando === 'plano' ? null : 'plano')} className="text-sm font-semibold text-info-ink">Reajustar parcelas</button>}
+      {!somenteLeitura && !planoIntegrado && <button type="button" title="Adicionar parcela" aria-label="Adicionar parcela"
         aria-expanded={editando === 'nova'} onClick={() => setEditando(editando === 'nova' ? null : 'nova')}
         className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted`}><Plus size={18} aria-hidden="true" /></button>}
     </header>
+    {!somenteLeitura && editando === 'plano' && <ReajustarParcelas cartao={cartao} parcelas={parcelas} fechar={() => setEditando(null)} />}
     {!somenteLeitura && editando === 'nova' && <Formulario cartao={cartao} operacao="adicionar" edicao aoSalvar={() => setEditando(null)}>
       <CamposParcela />
       <SalvarQuadro>Adicionar</SalvarQuadro>
@@ -148,13 +192,13 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
                     className="absolute right-0.5 top-0 rounded-sm bg-surface px-0.5 text-[10px] leading-3">{comprovantes.length}</span>}
                 </button>}
                 {parcela.baixa && !somenteLeitura && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
-                  <Excluir rotulo="Remover pagamento" />
+                  <Excluir rotulo={parcela.contaReceberBling ? 'Estornar recebimento' : 'Remover pagamento'} />
                 </Formulario>}
                 {integrarRecebimentos && !somenteLeitura && parcela.baixa === 'manual' && !parcela.contaReceberBling
                   && comprovantes.some(anexo => anexo.arquivoLocal) && <Formulario cartao={cartao} operacao="enviarRecebimento" parcela={parcela.id}>
                   <EnviarRecebimento />
                 </Formulario>}
-                {!somenteLeitura && <button type="button" aria-label={`Editar parcela ${indice + 1}`} title="Editar parcela"
+                {!somenteLeitura && !planoIntegrado && <button type="button" aria-label={`Editar parcela ${indice + 1}`} title="Editar parcela"
                   aria-expanded={editando === parcela.id} onClick={() => setEditando(editando === parcela.id ? null : parcela.id)}
                   className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted`}><Pencil size={16} aria-hidden="true" /></button>}
                 {!parcela.baixa && !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) && <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>

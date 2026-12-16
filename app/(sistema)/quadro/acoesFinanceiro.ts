@@ -7,10 +7,64 @@ import { aplicarEtiquetasDePagamento, bloquearFinanceiro, importarParcelasQuadro
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { idQuadro } from '@/lib/quadro';
+import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { ErroPlataforma, tokenBling } from '@/lib/integracoes/bling';
-import { conferirEstornoBling, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
+import { estornarRecebimentoBling, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, substituirPlanoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const prazoValido = (data: string) => /^\d{4}-\d{2}-\d{2}$/.test(data) && data >= '0001-01-01'
+  && new Date(data).toJSON()?.slice(0, 10) === data;
+function lerCentavos(valor: FormDataEntryValue | null) {
+  const texto = String(valor ?? '').trim();
+  const centavos = /^\d{1,8}(?:[,.]\d{1,2})?$/.test(texto) ? Math.round(Number(texto.replace(',', '.')) * 100) : 0;
+  return centavos > 0 && centavos <= 2147483647 ? centavos : 0;
+}
+
+export async function reparcelarNoBling(id: string, form: FormData) {
+  const usuario = await exigirUsuario(PERFIS_QUADRO);
+  if (!idQuadro(id) || !recebimentosBlingAtivos()) return { erro: 'Reajuste integrado indisponível.' };
+  const valores = form.getAll('valor');
+  const vencimentos = form.getAll('vencimento');
+  const formas = form.getAll('forma');
+  if (!valores.length || valores.length > 50 || valores.length !== vencimentos.length || valores.length !== formas.length) {
+    return { erro: 'Informe de 1 a 50 parcelas completas.' };
+  }
+  const plano = valores.map((valor, i) => ({ centavos: lerCentavos(valor), vencimento: String(vencimentos[i]), formaBling: String(formas[i]) }));
+  if (plano.some(p => !p.centavos || !prazoValido(p.vencimento) || !/^[1-9]\d{0,14}$/.test(p.formaBling))) {
+    return { erro: 'Confira o valor, a forma e o vencimento de cada parcela.' };
+  }
+  try {
+    const token = await tokenBling();
+    const erro = await prisma.$transaction(async tx => {
+      await bloquearFinanceiro(tx, id);
+      const atuais = await tx.quadroParcela.findMany({ where: { cartaoId: id },
+        orderBy: [{ vencimento: 'asc' }, { ordem: 'asc' }], include: { _count: { select: { comprovantes: true } } } });
+      const revisao = atuais.map(p => [p.id, p.centavos, p.vencimento, p.formaBling]);
+      if (JSON.stringify(revisao) !== form.get('revisao')) return 'As parcelas mudaram em outra sessão. Reabra o reajuste para conferir.';
+      if (atuais.some(p => p.baixa || p.contaReceberBling || p._count.comprovantes)) {
+        return 'O reajuste exige parcelas em aberto e sem comprovantes vinculados.';
+      }
+      if (plano.some(p => !atuais.some(a => a.formaBling === p.formaBling))) return 'Selecione uma forma de pagamento já usada neste pedido.';
+      await substituirPlanoBling(tx, token, id, atuais, plano);
+      await tx.quadroParcela.deleteMany({ where: { cartaoId: id } });
+      await tx.quadroParcela.createMany({ data: plano.map((p, ordem) => ({ ...p, ordem, cartaoId: id })) });
+      await tx.quadroCartao.update({ where: { id }, data: { parcelasEditadas: true } });
+      await aplicarEtiquetasDePagamento(tx, id);
+      await tx.quadroComentario.create({ data: { cartaoId: id,
+        ...dadosAtividadeQuadro(usuario, `Reajustou o plano de ${atuais.length} para ${plano.length} parcela(s) e confirmou no Bling.`) } });
+      return '';
+    }, { timeout: 55_000 });
+    if (!erro) {
+      revalidatePath('/quadro');
+      revalidatePath(`/quadro/cartao/${id}`);
+    }
+    return { erro };
+  } catch (erro) {
+    if (erro instanceof RecebimentoBlingIndisponivel) return { erro: erro.message };
+    if (erro instanceof ErroPlataforma && [400, 401, 403, 422].includes(erro.status)) return { erro: erro.message };
+    return { erro: 'O reajuste não foi confirmado. Confira o plano atual no Bling antes de repetir.' };
+  }
+}
 
 export async function conferirTotalFinanceiroBling(id: string) {
   await exigirUsuario(PERFIS_QUADRO);
@@ -29,16 +83,18 @@ export async function editarParcelasQuadro(id: string, form: FormData) {
   if (!idQuadro(id) || (operacao !== 'adicionar' && operacao !== 'editar' && operacao !== 'excluir')
     || (operacao !== 'adicionar' && !idQuadro(parcela))) return { erro: 'Parcela indisponível.' };
 
-  const valor = String(form.get('valor') ?? '').trim();
-  const centavos = /^\d{1,8}(?:[,.]\d{1,2})?$/.test(valor) ? Math.round(Number(valor.replace(',', '.')) * 100) : 0;
-  if (operacao !== 'excluir' && (centavos < 1 || centavos > 2147483647)) return { erro: 'Informe um valor válido para a parcela.' };
+  const centavos = lerCentavos(form.get('valor'));
+  if (operacao !== 'excluir' && !centavos) return { erro: 'Informe um valor válido para a parcela.' };
   const vencimento = String(form.get('vencimento') ?? '');
-  if (operacao === 'adicionar' && (!/^\d{4}-\d{2}-\d{2}$/.test(vencimento) || vencimento < '0001-01-01'
-    || new Date(vencimento).toJSON()?.slice(0, 10) !== vencimento)) return { erro: 'Informe uma data de vencimento válida.' };
+  if (operacao === 'adicionar' && !prazoValido(vencimento)) return { erro: 'Informe uma data de vencimento válida.' };
 
   try {
     const erro = await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
+      const cartao = await tx.quadroCartao.findUniqueOrThrow({ where: { id }, select: { titulo: true } });
+      if (recebimentosBlingAtivos() && numeroPedido(cartao.titulo.split(/[-–—]/, 1)[0])) {
+        return 'Use Reajustar parcelas para gravar o plano completo no Bling.';
+      }
       let atividade: string;
       if (operacao === 'adicionar') {
         const ultima = await tx.quadroParcela.findFirst({ where: { cartaoId: id }, orderBy: { ordem: 'desc' }, select: { ordem: true } });
@@ -118,7 +174,7 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
           centavos: registro.centavos, formaBling: registro.formaBling } }) !== 1) {
           return 'Há parcelas iguais no cartão. Confira o vínculo no Bling antes de registrar a baixa.';
         }
-        if (!baixar && registro.contaReceberBling) await conferirEstornoBling(tx, id, registro);
+        if (!baixar && registro.contaReceberBling) await estornarRecebimentoBling(tx, id, registro);
         const contaReceberBling = token ? await sincronizarBaixaBling(tx, token, id, registro) : null;
         await tx.quadroParcela.update({ where: { id: parcela },
           data: { baixa: baixar ? 'manual' : null, pagoEm: baixar ? registro.pagoEm ?? new Date() : null, contaReceberBling } });
@@ -145,6 +201,9 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
     if (erro instanceof RecebimentoBlingIndisponivel) return { erro: erro.message };
     if (erro instanceof ErroPlataforma && [401, 403].includes(erro.status)) {
       return { erro: 'Confira se o aplicativo do Bling tem permissão para acessar Contas a Receber e reconecte a integração.' };
+    }
+    if (operacao === 'removerPagamento' && erro instanceof ErroPlataforma && erro.status === 404) {
+      return { erro: 'O Bling não encontrou a conta ou o recebimento vinculado. Confira se a conta foi excluída ou gerada novamente no pedido.' };
     }
     if (ativo && operacao !== 'vincular') {
       return { erro: 'O Bling não confirmou a operação. Confira o recebimento antes de tentar novamente.' };
