@@ -160,7 +160,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
       <aside className="min-w-0 space-y-5">
         {podeGerenciarContatos && <ContatosPedido cartao={id} contatos={contatos} />}
         <FinanceiroCartao cartao={id} parcelas={cartao.parcelas} anexos={cartao.anexos} somenteLeitura={somenteLeitura}
-          administrador={usuario.role === 'ADMIN'} numeroBling={numeroBling} />
+          administrador={usuario.role === 'ADMIN'} numeroBling={numeroBling} parcelasEditadas={cartao.parcelasEditadas} />
         <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura}
           podeEditar={!origem} administrador={usuario.role === 'ADMIN'} />
         <section className={secao}>

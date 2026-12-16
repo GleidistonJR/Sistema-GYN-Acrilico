@@ -2,8 +2,8 @@
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
-import { Banknote, Check, Clock3, Paperclip, Trash2 } from 'lucide-react';
-import { alterarFinanceiroQuadro } from './acoesFinanceiro';
+import { Banknote, Check, Clock3, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
+import { alterarFinanceiroQuadro, editarParcelasQuadro } from './acoesFinanceiro';
 import AnexosCartao from './AnexosCartao';
 import EnviarAnexo from './EnviarAnexo';
 import { SalvarQuadro } from './FormularioQuadro';
@@ -14,34 +14,53 @@ const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL
 const dataPagamento = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
 const iconeParcela = 'grid size-8 shrink-0 place-items-center';
 
-function RemoverPagamento() {
+function Excluir({ rotulo }: { rotulo: string }) {
   const { pending } = useFormStatus();
-  return <button type="submit" disabled={pending} aria-label="Remover pagamento" title="Remover pagamento"
+  return <button type="submit" disabled={pending} aria-label={rotulo} title={rotulo}
     className={`${iconeParcela} rounded-lg text-danger-ink hover:bg-danger-soft disabled:opacity-50`}>
     <Trash2 size={17} aria-hidden="true" />
   </button>;
 }
 
-function Formulario({ cartao, operacao, parcela, children }: {
-  cartao: string; operacao: string; parcela?: string; children: ReactNode;
+function Formulario({ cartao, operacao, parcela, children, edicao, aoSalvar }: {
+  cartao: string; operacao: string; parcela?: string; children: ReactNode; edicao?: boolean; aoSalvar?: () => void;
 }) {
   const [estado, enviar] = useActionState(async (_: { erro: string }, dados: FormData) => {
     dados.set('operacao', operacao);
     if (parcela) dados.set('parcela', parcela);
-    return alterarFinanceiroQuadro(cartao, dados);
+    const resultado = await (edicao ? editarParcelasQuadro : alterarFinanceiroQuadro)(cartao, dados);
+    if (!resultado.erro) aoSalvar?.();
+    return resultado;
   }, { erro: '' });
   return <form action={enviar} className="flex flex-wrap items-center gap-2" onSubmit={evento => {
     if (operacao === 'removerPagamento' && !window.confirm('Remover o pagamento desta parcela? Ela voltará a ficar em aberto.')) evento.preventDefault();
+    if (operacao === 'excluir' && !window.confirm('Excluir esta parcela? O total do cartão será recalculado.')) evento.preventDefault();
   }}>
     {children}
     {estado.erro && <p role="alert" className="w-full text-sm text-danger-ink">{estado.erro}</p>}
   </form>;
 }
 
-export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling }: {
+function CamposParcela({ parcela }: { parcela?: Parcela }) {
+  const campo = 'w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm';
+  return <>
+    {parcela && <input type="hidden" name="centavosAnteriores" value={parcela.centavos} />}
+    <label className="min-w-24 flex-1 text-xs text-muted">Valor (R$)
+      <input name="valor" inputMode="decimal" required autoFocus className={campo}
+        defaultValue={parcela ? (parcela.centavos / 100).toFixed(2).replace('.', ',') : ''} placeholder="0,00" />
+    </label>
+    {!parcela && <label className="min-w-32 flex-1 text-xs text-muted">Vencimento
+      <input name="vencimento" type="date" required className={campo} />
+    </label>}
+  </>;
+}
+
+export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling, parcelasEditadas }: {
   cartao: string; parcelas: Parcela[]; anexos: Anexo[]; somenteLeitura: boolean; administrador: boolean; numeroBling: string | null;
+  parcelasEditadas: boolean;
 }) {
   const [comprovantesAbertos, setComprovantesAbertos] = useState<string | null>(null);
+  const [editando, setEditando] = useState<string | null>(null);
   const painelComprovantes = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (comprovantesAbertos && !somenteLeitura) {
@@ -52,7 +71,16 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
   const pago = parcelas.reduce((soma, parcela) => soma + (parcela.baixa ? parcela.centavos : 0), 0);
   const disponiveis = anexos.filter(anexo => !anexo.parcelaId && anexo.arquivoLocal);
   return <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
-    <h2 className="flex items-center gap-2 font-bold"><Banknote size={18} aria-hidden="true" /> Financeiro</h2>
+    <header className="flex items-center justify-between gap-2">
+      <h2 className="flex items-center gap-2 font-bold"><Banknote size={18} aria-hidden="true" /> Financeiro</h2>
+      {!somenteLeitura && <button type="button" title="Adicionar parcela" aria-label="Adicionar parcela"
+        aria-expanded={editando === 'nova'} onClick={() => setEditando(editando === 'nova' ? null : 'nova')}
+        className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted`}><Plus size={18} aria-hidden="true" /></button>}
+    </header>
+    {!somenteLeitura && editando === 'nova' && <Formulario cartao={cartao} operacao="adicionar" edicao aoSalvar={() => setEditando(null)}>
+      <CamposParcela />
+      <SalvarQuadro>Adicionar</SalvarQuadro>
+    </Formulario>}
     {parcelas.length ? <>
       <dl className="grid grid-cols-3 divide-x divide-line rounded-lg bg-surface-soft py-3 text-sm [&>div]:min-w-0 [&>div]:px-2 [&>div]:sm:px-3">
         <div><dt className="text-muted">Total</dt><dd className="font-semibold">{moeda.format(total / 100)}</dd></div>
@@ -90,13 +118,25 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
                     className="absolute right-0.5 top-0 rounded-sm bg-surface px-0.5 text-[10px] leading-3">{comprovantes.length}</span>}
                 </button>}
                 {parcela.baixa && !somenteLeitura && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
-                  <RemoverPagamento />
+                  <Excluir rotulo="Remover pagamento" />
                 </Formulario>}
+                {!somenteLeitura && <button type="button" aria-label={`Editar parcela ${indice + 1}`} title="Editar parcela"
+                  aria-expanded={editando === parcela.id} onClick={() => setEditando(editando === parcela.id ? null : parcela.id)}
+                  className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted`}><Pencil size={16} aria-hidden="true" /></button>}
                 {!parcela.baixa && !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) && <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>
                   <SalvarQuadro>Marcar como paga</SalvarQuadro>
                 </Formulario>}
               </div>
             </div>
+            {!somenteLeitura && editando === parcela.id && <div className="space-y-2 rounded-lg bg-surface-soft p-2">
+              <Formulario cartao={cartao} operacao="editar" parcela={parcela.id} edicao aoSalvar={() => setEditando(null)}>
+                <CamposParcela parcela={parcela} />
+                <SalvarQuadro>Salvar</SalvarQuadro>
+              </Formulario>
+              {!parcela.baixa && !comprovantes.length && <Formulario cartao={cartao} operacao="excluir" parcela={parcela.id} edicao aoSalvar={() => setEditando(null)}>
+                <Excluir rotulo="Excluir parcela" />
+              </Formulario>}
+            </div>}
             {aberto && <div id={painelId} ref={painelComprovantes} className="space-y-2 rounded-lg bg-surface-soft p-2">
               {!!comprovantes.length && <AnexosCartao anexos={comprovantes} podeExcluir={administrador && !somenteLeitura} />}
               {!somenteLeitura && <>
@@ -116,7 +156,7 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
       </ol>
     </> : <>
       <p className="text-sm text-muted">Sem parcelas no cartão.</p>
-      {numeroBling && <Formulario cartao={cartao} operacao="importar">
+      {numeroBling && !parcelasEditadas && <Formulario cartao={cartao} operacao="importar">
         <SalvarQuadro>Buscar parcelas no Bling</SalvarQuadro>
       </Formulario>}
     </>}

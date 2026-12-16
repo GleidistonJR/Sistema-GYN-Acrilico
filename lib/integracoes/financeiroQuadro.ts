@@ -44,9 +44,11 @@ export async function aplicarEtiquetasDePagamento(tx: Prisma.TransactionClient, 
 type ParcelaBling = { dataVencimento?: string; valor?: number; formaPagamento?: { id?: number } };
 
 export async function importarParcelasQuadro(id: string, token?: string) {
-  const cartao = await prisma.quadroCartao.findUnique({ where: { id }, select: { titulo: true, _count: { select: { parcelas: true } } } });
+  const cartao = await prisma.quadroCartao.findUnique({ where: { id },
+    select: { titulo: true, parcelasEditadas: true, _count: { select: { parcelas: true } } } });
   if (!cartao) return false;
   if (cartao._count.parcelas) return true;
+  if (cartao.parcelasEditadas) return false;
   const numero = numeroPedido(cartao.titulo.split(/[-–—]/, 1)[0]);
   if (!numero) {
     await prisma.quadroCartao.updateMany({ where: { id, titulo: cartao.titulo }, data: { financeiroConsultadoEm: new Date() } });
@@ -79,9 +81,10 @@ export async function importarParcelasQuadro(id: string, token?: string) {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "QuadroCartao" WHERE id = ${id}::uuid FOR UPDATE`;
     const atual = await tx.quadroCartao.findUnique({ where: { id },
-      select: { titulo: true, etiquetas: { select: campos }, _count: { select: { parcelas: true } } } });
+      select: { titulo: true, parcelasEditadas: true, etiquetas: { select: campos }, _count: { select: { parcelas: true } } } });
     if (!atual || numeroPedido(atual.titulo.split(/[-–—]/, 1)[0]) !== numero) return false;
     if (atual._count.parcelas) return true;
+    if (atual.parcelasEditadas) return false;
     const tipos = atual.etiquetas.map(tipoEtiquetaFinanceira);
     if (registros.length) await tx.quadroParcela.createMany({
       data: registros.map((parcela, ordem) => ({
@@ -96,7 +99,7 @@ export async function importarParcelasQuadro(id: string, token?: string) {
 
 export async function importarLoteFinanceiroQuadro() {
   const cartoes = await prisma.quadroCartao.findMany({
-    where: { parcelas: { none: {} }, OR: [
+    where: { parcelasEditadas: false, parcelas: { none: {} }, OR: [
       { financeiroConsultadoEm: null }, { financeiroConsultadoEm: { lt: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
     ], etiquetas: { some: { OR: [
       { chave: { in: etiquetasFinanceiras } }, { nome: { in: etiquetasFinanceiras, mode: 'insensitive' } },

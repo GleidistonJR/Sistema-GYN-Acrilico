@@ -38,6 +38,7 @@ model QuadroCartao {
   anexos      QuadroAnexo[]
   parcelas    QuadroParcela[]
   financeiroConsultadoEm DateTime?
+  parcelasEditadas Boolean @default(false)
   etiquetas   QuadroEtiqueta[]
 
   @@index([colunaId, arquivadoEm, criadoEm])
