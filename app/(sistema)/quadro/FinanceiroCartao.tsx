@@ -1,8 +1,8 @@
 'use client';
 
-import { useActionState, type ReactNode } from 'react';
+import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
-import { Banknote, Check, Trash2 } from 'lucide-react';
+import { Banknote, Check, Clock3, Paperclip, Trash2 } from 'lucide-react';
 import { alterarFinanceiroQuadro } from './acoesFinanceiro';
 import AnexosCartao from './AnexosCartao';
 import EnviarAnexo from './EnviarAnexo';
@@ -12,11 +12,12 @@ type Parcela = { id: string; vencimento: string; centavos: number; baixa: string
 type Anexo = { id: string; nome: string; mime: string; urlExterna: string | null; parcelaId: string | null; arquivoLocal: boolean };
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataPagamento = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const iconeParcela = 'grid size-8 shrink-0 place-items-center';
 
 function RemoverPagamento() {
   const { pending } = useFormStatus();
   return <button type="submit" disabled={pending} aria-label="Remover pagamento" title="Remover pagamento"
-    className="grid size-9 shrink-0 place-items-center rounded-lg text-danger-ink hover:bg-danger-soft disabled:opacity-50">
+    className={`${iconeParcela} rounded-lg text-danger-ink hover:bg-danger-soft disabled:opacity-50`}>
     <Trash2 size={17} aria-hidden="true" />
   </button>;
 }
@@ -40,46 +41,65 @@ function Formulario({ cartao, operacao, parcela, children }: {
 export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling }: {
   cartao: string; parcelas: Parcela[]; anexos: Anexo[]; somenteLeitura: boolean; administrador: boolean; numeroBling: string | null;
 }) {
+  const [comprovantesAbertos, setComprovantesAbertos] = useState<string | null>(null);
+  const painelComprovantes = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (comprovantesAbertos && !somenteLeitura) {
+      painelComprovantes.current?.querySelector<HTMLElement>('[data-colar-comprovante]')?.focus();
+    }
+  }, [comprovantesAbertos, somenteLeitura]);
   const total = parcelas.reduce((soma, parcela) => soma + parcela.centavos, 0);
   const pago = parcelas.reduce((soma, parcela) => soma + (parcela.baixa ? parcela.centavos : 0), 0);
   const disponiveis = anexos.filter(anexo => !anexo.parcelaId && anexo.arquivoLocal);
   return <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
     <h2 className="flex items-center gap-2 font-bold"><Banknote size={18} aria-hidden="true" /> Financeiro</h2>
     {parcelas.length ? <>
-      <dl className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg bg-surface-soft p-3 text-sm">
+      <dl className="grid grid-cols-3 divide-x divide-line rounded-lg bg-surface-soft py-3 text-sm [&>div]:min-w-0 [&>div]:px-2 [&>div]:sm:px-3">
         <div><dt className="text-muted">Total</dt><dd className="font-semibold">{moeda.format(total / 100)}</dd></div>
-        <div><dt className="text-muted">Pago</dt><dd className="font-semibold text-success-ink">{moeda.format(pago / 100)}</dd></div>
-        <div><dt className="text-muted">Em aberto</dt><dd className="font-semibold">{moeda.format((total - pago) / 100)}</dd></div>
+        <div className="text-center"><dt className="text-muted">Pago</dt><dd className="font-semibold text-success-ink">{moeda.format(pago / 100)}</dd></div>
+        <div className="text-right"><dt className="text-muted">Em aberto</dt><dd className="font-semibold">{moeda.format((total - pago) / 100)}</dd></div>
       </dl>
       <ol className="divide-y divide-line">
         {parcelas.map((parcela, indice) => {
           const comprovantes = anexos.filter(anexo => anexo.parcelaId === parcela.id);
           const statusPago = parcela.pagoEm ? `Pago em ${dataPagamento.format(parcela.pagoEm)}` : 'Pago pela etiqueta';
-          return <li key={parcela.id} className="space-y-2 py-3">
-            <div className="flex flex-wrap items-start justify-between gap-2 text-sm">
-              <div>
+          const aberto = comprovantesAbertos === parcela.id;
+          const painelId = `comprovantes-${parcela.id}`;
+          const rotuloComprovantes = somenteLeitura ? 'Ver comprovantes' : 'Anexar comprovante';
+          return <li key={parcela.id} className="space-y-1 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
+              <div className="min-w-0">
                 <p className="font-semibold">Parcela {indice + 1} · {moeda.format(parcela.centavos / 100)}</p>
-                <p className="text-muted">Vencimento em <time dateTime={parcela.vencimento}>{parcela.vencimento.split('-').reverse().join('/')}</time></p>
+                <p className="text-xs text-muted">Vence em <time dateTime={parcela.vencimento}>{parcela.vencimento.split('-').reverse().join('/')}</time></p>
               </div>
-              {parcela.baixa ? <div className="flex min-w-0 items-center gap-1">
-                <span title={statusPago} className="grid size-9 shrink-0 place-items-center text-success-ink">
+              <div className="ml-auto flex min-w-0 items-center">
+                {parcela.baixa ? <span title={statusPago} className={`${iconeParcela} text-success-ink`}>
                   <Check size={20} strokeWidth={3} aria-hidden="true" />
                   <span className="sr-only">{statusPago}</span>
                 </span>
-                {!somenteLeitura && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
+                : <span title="Em aberto" className={`${iconeParcela} text-warning-ink`}>
+                  <Clock3 size={19} aria-hidden="true" />
+                  <span className="sr-only">Em aberto</span>
+                </span>}
+                {(!somenteLeitura || comprovantes.length > 0) && <button type="button" title={rotuloComprovantes}
+                  aria-label={rotuloComprovantes} aria-expanded={aberto} aria-controls={aberto ? painelId : undefined}
+                  onClick={() => setComprovantesAbertos(aberto ? null : parcela.id)}
+                  className={`${iconeParcela} relative rounded-lg text-info-ink hover:bg-surface-muted ${aberto ? 'bg-info-soft' : ''}`}>
+                  <Paperclip size={17} aria-hidden="true" />
+                  {!!comprovantes.length && <span aria-label={`${comprovantes.length} comprovante(s)`}
+                    className="absolute right-0.5 top-0 rounded-sm bg-surface px-0.5 text-[10px] leading-3">{comprovantes.length}</span>}
+                </button>}
+                {parcela.baixa && !somenteLeitura && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
                   <RemoverPagamento />
                 </Formulario>}
-              </div> : !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) ? <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>
-                <SalvarQuadro>Marcar como paga</SalvarQuadro>
-              </Formulario> : <span className="text-muted">Em aberto</span>}
+                {!parcela.baixa && !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) && <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>
+                  <SalvarQuadro>Marcar como paga</SalvarQuadro>
+                </Formulario>}
+              </div>
             </div>
-            {!!comprovantes.length && <AnexosCartao anexos={comprovantes} podeExcluir={administrador && !somenteLeitura} />}
-            {!somenteLeitura && <details className="text-sm" onToggle={evento => {
-              const painel = evento.currentTarget;
-              if (painel.open) painel.querySelector<HTMLElement>('[data-colar-comprovante]')?.focus();
-            }}>
-              <summary className="cursor-pointer font-semibold text-info-ink">Anexar comprovante</summary>
-              <div className="mt-2 space-y-2">
+            {aberto && <div id={painelId} ref={painelComprovantes} className="space-y-2 rounded-lg bg-surface-soft p-2">
+              {!!comprovantes.length && <AnexosCartao anexos={comprovantes} podeExcluir={administrador && !somenteLeitura} />}
+              {!somenteLeitura && <>
                 <EnviarAnexo cartao={cartao} parcela={parcela.id} />
                 {!!disponiveis.length && <Formulario cartao={cartao} operacao="vincular" parcela={parcela.id}>
                   <select name="anexo" required defaultValue="" aria-label="Anexo existente para vincular"
@@ -89,8 +109,8 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
                   </select>
                   <SalvarQuadro>Vincular</SalvarQuadro>
                 </Formulario>}
-              </div>
-            </details>}
+              </>}
+            </div>}
           </li>;
         })}
       </ol>
