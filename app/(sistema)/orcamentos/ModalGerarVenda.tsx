@@ -25,7 +25,7 @@ const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
 const milissegundosPorDia = 86_400_000;
 const dataUtc = (data: string) => Date.parse(data + 'T00:00:00Z');
 
-function distribuirParcelas(parcelas: Parcela[], total: number, editada?: { chave: number; valor: number }) {
+export function distribuirParcelas(parcelas: Parcela[], total: number, editada?: { chave: number; valor: number }) {
   const quantidade = parcelas.length - (editada ? 1 : 0);
   const restante = Math.max(0, total - (editada?.valor ?? 0));
   const base = Math.floor(restante / quantidade);
@@ -43,7 +43,7 @@ function vencimentoEmDias(dias: string, dataBase: string) {
   return new Date(dataUtc(dataBase) + prazo * milissegundosPorDia).toISOString().slice(0, 10);
 }
 
-function BuscaBling<T>({ tipo, rotulo, ativo, escolher, rotuloOpcao, chave }: {
+export function BuscaBling<T>({ tipo, rotulo, ativo, escolher, rotuloOpcao, chave }: {
   tipo: 'cliente' | 'material';
   rotulo: string;
   ativo: boolean;

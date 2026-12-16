@@ -10,7 +10,7 @@ import { obterOuCriarCliente } from '@/lib/atendimento/obterOuCriarCliente';
 type Parcela = { vencimento: string; centavos: number; formaBling: string | null; contaReceberBling: string | null };
 type Id = { id?: number };
 type ParcelaPedido = { id?: number; dataVencimento: string; valor: number; formaPagamento?: Id; caut?: string; observacoes?: string };
-type Pedido = { id: number; numero: number; total?: number; contato?: Id; notaFiscal?: Id; situacao?: { valor?: number };
+type Pedido = { id: number; numero: number; total?: number; contato?: Id & { nome?: string }; notaFiscal?: Id; situacao?: { valor?: number };
   parcelas?: ParcelaPedido[]; [campo: string]: unknown };
 type Conta = { id: number; situacao: number; vencimento: string; valor: number; saldo?: number; formaPagamento?: Id; numeroDocumento?: string;
   origem?: Id & { tipoOrigem?: string }; portador?: Id; categoria?: Id; borderos?: number[] };
@@ -151,51 +151,20 @@ export async function sincronizarPlanoDoBling(tx: Prisma.TransactionClient, toke
   return { parcelas: plano.length, confirmadas, lancadasAgora };
 }
 
-export async function substituirPlanoBling(tx: Prisma.TransactionClient, token: string, cartaoId: string,
-  anterior: PlanoParcela[], novo: PlanoParcela[], inicial = false) {
-  const pedido = await localizarPedido(tx, token, cartaoId);
-  const total = novo.reduce((soma, p) => soma + p.centavos, 0);
-  if (cents(pedido.total) !== total) {
-    throw new RecebimentoBlingIndisponivel('A soma das parcelas deve ser igual ao total da venda. Para mudar o total, ajuste os itens e preços no Bling.');
-  }
-  const assinatura = (parcelas: PlanoParcela[]) => parcelas.map(p => `${p.vencimento}/${p.centavos}/${p.formaBling}`).sort().join('|');
-  const assinaturaBling = (parcelas: ParcelaPedido[]) => assinatura(parcelas.map(p => ({
-    vencimento: p.dataVencimento, centavos: cents(p.valor), formaBling: String(p.formaPagamento?.id),
-  })));
-  if (pedido.parcelas && assinaturaBling(pedido.parcelas) === assinatura(novo)) return;
-  if ((inicial && planoValido(pedido)) || (!inicial && assinaturaBling(pedido.parcelas ?? []) !== assinatura(anterior))) {
-    throw new RecebimentoBlingIndisponivel('As parcelas atuais do cartão e do Bling divergem. Confira o pedido antes de confirmar o reajuste.');
-  }
+export async function conferirPedidoEditavelBling(token: string, pedido: Pedido) {
   if (pedido.situacao?.valor !== 0 || idValido(pedido.notaFiscal?.id) || !idValido(pedido.contato?.id)
     || !Array.isArray(pedido.itens) || !pedido.itens.length || pedido.parcelas?.some(p => p.caut)) {
-    throw new RecebimentoBlingIndisponivel('O reajuste automático exige um pedido em aberto, sem nota fiscal nem pagamento autorizado.');
-  }
-  const restantes = [...(pedido.parcelas ?? [])];
-  const parcelas = novo.map(p => {
-    const indice = restantes.findIndex(r => r.dataVencimento === p.vencimento && cents(r.valor) === p.centavos
-      && String(r.formaPagamento?.id) === p.formaBling);
-    const [existente] = indice >= 0 ? restantes.splice(indice, 1) : [];
-    return { ...existente, dataVencimento: p.vencimento, valor: p.centavos / 100, formaPagamento: { id: Number(p.formaBling) } };
-  });
-  if (restantes.some(p => typeof p.observacoes === 'string' && p.observacoes.trim())) {
-    throw new RecebimentoBlingIndisponivel('Há observações nas parcelas que seriam substituídas. Revise o plano diretamente no Bling.');
+    throw new RecebimentoBlingIndisponivel('A edição exige um pedido em aberto, sem nota fiscal nem pagamento autorizado.');
   }
   for (let pagina = 1; pagina <= 4; pagina++) {
     const filtro = new URLSearchParams({ idContato: String(pedido.contato.id), pagina: String(pagina), limite: '100' });
     const contas = await bling<Conta[]>(token, '/contas/receber?' + filtro);
     if (contas.some(c => c.origem?.tipoOrigem === 'venda' && c.origem.id === pedido.id)) {
-      throw new RecebimentoBlingIndisponivel('O pedido já tem contas lançadas. Estorne as contas em aberto no Bling antes de reprogramar as parcelas.');
+      throw new RecebimentoBlingIndisponivel('O pedido já tem contas lançadas. Estorne as contas em aberto no Bling antes de editar.');
     }
-    if (contas.length < 100) break;
-    if (pagina === 4) throw new RecebimentoBlingIndisponivel('O Bling retornou muitas contas para confirmar se o pedido pode ser reajustado.');
+    if (contas.length < 100) return;
+    if (pagina === 4) throw new RecebimentoBlingIndisponivel('O Bling retornou muitas contas para confirmar se o pedido pode ser editado.');
     await new Promise(resolve => setTimeout(resolve, 350));
-  }
-  const acrescentarPrimeiras = inicial && !pedido.parcelas?.length;
-  await bling(token, '/pedidos/vendas/' + pedido.id, acrescentarPrimeiras ? { parcelas } : { ...pedido, parcelas },
-    { metodo: acrescentarPrimeiras ? 'PATCH' : 'PUT' });
-  const confirmado = await bling<Pedido>(token, '/pedidos/vendas/' + pedido.id);
-  if (cents(confirmado.total) !== total || !confirmado.parcelas || assinaturaBling(confirmado.parcelas) !== assinatura(novo)) {
-    throw new RecebimentoBlingIndisponivel('O Bling ainda não confirmou o novo plano. Confira o pedido antes de repetir.');
   }
 }
 
