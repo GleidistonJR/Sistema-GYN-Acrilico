@@ -190,7 +190,9 @@ export async function substituirPlanoBling(tx: Prisma.TransactionClient, token: 
     if (pagina === 4) throw new RecebimentoBlingIndisponivel('O Bling retornou muitas contas para confirmar se o pedido pode ser reajustado.');
     await new Promise(resolve => setTimeout(resolve, 350));
   }
-  await bling(token, '/pedidos/vendas/' + pedido.id, { ...pedido, parcelas }, { metodo: 'PUT' });
+  const acrescentarPrimeiras = inicial && !pedido.parcelas?.length;
+  await bling(token, '/pedidos/vendas/' + pedido.id, acrescentarPrimeiras ? { parcelas } : { ...pedido, parcelas },
+    { metodo: acrescentarPrimeiras ? 'PATCH' : 'PUT' });
   const confirmado = await bling<Pedido>(token, '/pedidos/vendas/' + pedido.id);
   if (cents(confirmado.total) !== total || !confirmado.parcelas || assinaturaBling(confirmado.parcelas) !== assinatura(novo)) {
     throw new RecebimentoBlingIndisponivel('O Bling ainda não confirmou o novo plano. Confira o pedido antes de repetir.');
