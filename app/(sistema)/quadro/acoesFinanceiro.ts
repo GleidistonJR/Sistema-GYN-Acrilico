@@ -11,7 +11,7 @@ import { idQuadro } from '@/lib/quadro';
 import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { ErroPlataforma, tokenBling } from '@/lib/integracoes/bling';
 import { gravarEditorPedidoBling, lerEditorPedidoBling } from '@/lib/integracoes/editarPedidoBling';
-import { atenderPedidoQuitadoBling, estornarRecebimentoBling, PlanoBlingIncompleto, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, sincronizarPlanoDoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
+import { atenderPedidoQuitadoBling, estornarRecebimentoBling, PlanoBlingIncompleto, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, reservarContaDeParcelaIgual, sincronizarBaixaBling, sincronizarPlanoDoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
 
 async function atualizarSituacaoQuitacao(tx: Prisma.TransactionClient, token: string, id: string) {
   try {
@@ -218,6 +218,13 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
   let situacao: { mensagem?: string; aviso?: string } = {};
   try {
     const token = ativo && (operacao === 'baixar' || enviarRecebimento) ? await tokenBling() : null;
+    // Confirma o vínculo antes da baixa externa para reutilizá-lo se a resposta do Bling se perder.
+    if (token && operacao === 'baixar') await prisma.$transaction(async tx => {
+      await bloquearFinanceiro(tx, id);
+      const registro = await tx.quadroParcela.findFirst({ where: { id: parcela, cartaoId: id, baixa: null,
+        contaReceberBling: null, comprovantes: { some: { arquivoLocal: true } } } });
+      if (registro) await reservarContaDeParcelaIgual(tx, token, id, registro);
+    }, { timeout: 35_000 });
     const erro = await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
       const registro = await tx.quadroParcela.findFirst({ where: { id: parcela, cartaoId: id } });
@@ -231,10 +238,6 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
         if (baixar && !await tx.quadroAnexo.findFirst({
           where: { cartaoId: id, parcelaId: parcela, arquivoLocal: true }, select: { id: true },
         })) return 'Anexe um comprovante antes de marcar a parcela como paga.';
-        if (token && await tx.quadroParcela.count({ where: { cartaoId: id, vencimento: registro.vencimento,
-          centavos: registro.centavos, formaBling: registro.formaBling } }) !== 1) {
-          return 'Há parcelas iguais no cartão. Confira o vínculo no Bling antes de registrar a baixa.';
-        }
         if (!baixar && registro.contaReceberBling) await estornarRecebimentoBling(tx, id, registro);
         const contaReceberBling = token ? await sincronizarBaixaBling(tx, token, id, registro) : null;
         await tx.quadroParcela.update({ where: { id: parcela },
