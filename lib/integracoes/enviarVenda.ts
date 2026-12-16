@@ -10,6 +10,7 @@ import { chaveCartaoLocal } from '@/lib/chaveCartao';
 import { normalizarTelefone } from '@/lib/atendimento/regras';
 import { obterOuCriarCliente } from '@/lib/atendimento/obterOuCriarCliente';
 import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
+import { conferirDestinoFormas, garantirContasDaVenda } from './lancarContasVenda';
 
 type ProdutoBling = { id: number; nome: string; codigo: string; unidade?: string };
 type Pedido = { id: number; numero: number; numeroLoja?: string; itens?: { codigo: string; descricao: string }[] };
@@ -85,7 +86,14 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
   const telefone = venda.telefone ? `(${venda.telefone.slice(0, 2)}) ${venda.telefone.slice(2, -4)}-${venda.telefone.slice(-4)}` : '';
   const observacoes = venda.descricao ?? venda.itens.map(item => item.descricao).join('\n\n');
   const descricao = [observacoes, '', `Nome: ${venda.nome}`, ...(telefone ? [`Numero: ${telefone}`] : []), '', marcador].join('\n');
-  async function concluirQuadro(numeroConfirmado: bigint) {
+  async function concluirQuadro(numeroConfirmado: bigint, acesso?: string) {
+    if (!blingId) throw new Error('O Bling ainda não confirmou o identificador da venda.');
+    const parcelas = await garantirContasDaVenda(acesso ?? await tokenBling(), blingId.toString(), numeroConfirmado.toString(),
+      etapa === 'BLING_CONTAS_LANCADAS');
+    if (etapa === 'BLING_CRIADO') {
+      await alterar({ etapa: 'BLING_CONTAS_LANCADAS' });
+      etapa = 'BLING_CONTAS_LANCADAS';
+    }
     const titulo = numeroConfirmado.toString() + ' - ' + venda.nome;
     const quadroCartaoId = await prisma.$transaction(async tx => {
       const coluna = await tx.quadroColuna.findFirst({
@@ -130,9 +138,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
         });
       }
       await tx.quadroParcela.createMany({
-        data: venda.parcelas.map((parcela, ordem) => ({
-          cartaoId: cartao.id, ordem, vencimento: parcela.vencimento, centavos: parcela.centavos, formaBling: String(parcela.forma),
-        })),
+        data: parcelas.map((parcela, ordem) => ({ ...parcela, cartaoId: cartao.id, ordem })),
         skipDuplicates: true,
       });
       await tx.envioVenda.update({ where: { id: venda.id }, data: { etapa: 'CONCLUIDO', quadroCartaoId: cartao.id, carga: null } });
@@ -148,7 +154,9 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
       const trelloUrl = await concluir(cartao);
       return { status: 200, numero: numero.toString(), trelloUrl };
     }
-    if (local && numero && (etapa === 'BLING_CRIADO' || etapa === 'TRELLO_INCERTO')) return await concluirQuadro(numero);
+    if (local && numero && (etapa === 'BLING_CRIADO' || etapa === 'BLING_CONTAS_LANCADAS' || etapa === 'TRELLO_INCERTO')) {
+      return await concluirQuadro(numero);
+    }
     const token = await tokenBling();
     if (etapa === 'PENDENTE' || etapa === 'CONTATO_INCERTO') {
       if (descricao.length > 15_000) throw new Error('Reduza a descrição para que caiba no cartão do pedido.');
@@ -166,6 +174,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
       if (venda.parcelas.some(parcela => !formas.some(forma => forma.id === parcela.forma))) {
         throw new Error('Escolha apenas formas de recebimento ativas no Bling.');
       }
+      if (local) await conferirDestinoFormas(token, venda.parcelas.map(parcela => parcela.forma));
       const contatoId = venda.usarLojaOficial ? await (async () => {
         const query = new URLSearchParams({ criterio: '1', pesquisa: 'LOJA OFICIAL', limite: '100' });
         const cadastro = await bling<Contato[]>(token, '/contatos?' + query);
@@ -276,7 +285,7 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
 
     if (!numero) throw new Error('A confirmação do número do Bling está pendente.');
     const titulo = `${numero} - ${venda.nome}`;
-    if (!trello) return await concluirQuadro(numero);
+    if (!trello) return await concluirQuadro(numero, token);
     if (descricao.length > 15_000) throw new Error('A descrição ficou grande demais para o Trello.');
     await alterar({ etapa: 'TRELLO_INCERTO' });
     etapa = 'TRELLO_INCERTO';
