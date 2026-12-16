@@ -1,7 +1,8 @@
 'use client';
 
 import { useActionState, type ReactNode } from 'react';
-import { Banknote } from 'lucide-react';
+import { useFormStatus } from 'react-dom';
+import { Banknote, Check, Trash2 } from 'lucide-react';
 import { alterarFinanceiroQuadro } from './acoesFinanceiro';
 import AnexosCartao from './AnexosCartao';
 import EnviarAnexo from './EnviarAnexo';
@@ -11,6 +12,14 @@ type Parcela = { id: string; vencimento: string; centavos: number; baixa: string
 type Anexo = { id: string; nome: string; mime: string; urlExterna: string | null; parcelaId: string | null; arquivoLocal: boolean };
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataPagamento = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
+
+function RemoverPagamento() {
+  const { pending } = useFormStatus();
+  return <button type="submit" disabled={pending} aria-label="Remover pagamento" title="Remover pagamento"
+    className="grid size-9 shrink-0 place-items-center rounded-lg text-danger-ink hover:bg-danger-soft disabled:opacity-50">
+    <Trash2 size={17} aria-hidden="true" />
+  </button>;
+}
 
 function Formulario({ cartao, operacao, parcela, children }: {
   cartao: string; operacao: string; parcela?: string; children: ReactNode;
@@ -45,21 +54,25 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
       <ol className="divide-y divide-line">
         {parcelas.map((parcela, indice) => {
           const comprovantes = anexos.filter(anexo => anexo.parcelaId === parcela.id);
+          const statusPago = parcela.pagoEm ? `Pago em ${dataPagamento.format(parcela.pagoEm)}` : 'Pago pela etiqueta';
           return <li key={parcela.id} className="space-y-2 py-3">
             <div className="flex flex-wrap items-start justify-between gap-2 text-sm">
               <div>
                 <p className="font-semibold">Parcela {indice + 1} · {moeda.format(parcela.centavos / 100)}</p>
                 <p className="text-muted">Vencimento em <time dateTime={parcela.vencimento}>{parcela.vencimento.split('-').reverse().join('/')}</time></p>
               </div>
-              {parcela.baixa ? <span className="rounded-md bg-success-soft px-2 py-1 text-success-ink">
-                {parcela.pagoEm ? `Pago em ${dataPagamento.format(parcela.pagoEm)}` : 'Pago pela etiqueta'}
-              </span> : !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) ? <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>
+              {parcela.baixa ? <div className="flex min-w-0 items-center gap-1">
+                <span title={statusPago} className="grid size-9 shrink-0 place-items-center text-success-ink">
+                  <Check size={20} strokeWidth={3} aria-hidden="true" />
+                  <span className="sr-only">{statusPago}</span>
+                </span>
+                {!somenteLeitura && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
+                  <RemoverPagamento />
+                </Formulario>}
+              </div> : !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) ? <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>
                 <SalvarQuadro>Marcar como paga</SalvarQuadro>
               </Formulario> : <span className="text-muted">Em aberto</span>}
             </div>
-            {!somenteLeitura && parcela.baixa && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
-              <SalvarQuadro>Remover pagamento</SalvarQuadro>
-            </Formulario>}
             {!!comprovantes.length && <AnexosCartao anexos={comprovantes} podeExcluir={administrador && !somenteLeitura} />}
             {!somenteLeitura && <details className="text-sm" onToggle={evento => {
               const painel = evento.currentTarget;
