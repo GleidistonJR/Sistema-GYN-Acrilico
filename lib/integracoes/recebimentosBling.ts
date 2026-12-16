@@ -171,7 +171,15 @@ export async function sincronizarBaixaBling(tx: Prisma.TransactionClient, token:
 
 export async function estornarRecebimentoBling(tx: Prisma.TransactionClient, cartaoId: string, parcela: Parcela) {
   const token = await tokenBling();
-  const { conta, rota } = await localizarConta(tx, token, cartaoId, parcela, { bloquear: true });
+  let vinculo: Awaited<ReturnType<typeof localizarConta>>;
+  try {
+    vinculo = await localizarConta(tx, token, cartaoId, parcela, { bloquear: true });
+  } catch (erro) {
+    if (!(erro instanceof ErroPlataforma) || erro.status !== 404 || !parcela.contaReceberBling) throw erro;
+    if (await confirmarContaRemovida(tx, token, cartaoId, parcela)) return;
+    throw new RecebimentoBlingIndisponivel('A conta original foi removida, mas o pedido ainda tem contas vinculadas ou dados divergentes. Confira o financeiro do pedido no Bling.');
+  }
+  const { conta, rota } = vinculo;
   const emAberto = (c: Conta) => c.situacao === 1 && cents(c.saldo) === parcela.centavos && c.borderos?.length === 0;
   if (emAberto(conta)) return;
   const borderoId = conta.borderos?.[0];
@@ -195,4 +203,25 @@ export async function estornarRecebimentoBling(tx: Prisma.TransactionClient, car
   if (!emAberto(await bling<Conta>(token, rota))) {
     throw new RecebimentoBlingIndisponivel('O Bling ainda não confirmou que a parcela voltou a ficar em aberto. Confira o recebimento antes de repetir.');
   }
+}
+
+async function confirmarContaRemovida(tx: Prisma.TransactionClient, token: string, cartaoId: string, parcela: Parcela) {
+  const pedido = await localizarPedido(tx, token, cartaoId);
+  if (!idValido(pedido.contato?.id) || idValido(pedido.notaFiscal?.id)
+    || pedido.parcelas?.length !== 1 || !pedido.parcelas.some(p => p.dataVencimento === parcela.vencimento
+      && cents(p.valor) === parcela.centavos && String(p.formaPagamento?.id) === parcela.formaBling)) return false;
+  try {
+    await bling<Conta>(token, '/contas/receber/' + parcela.contaReceberBling);
+    return false;
+  } catch (erro) {
+    if (!(erro instanceof ErroPlataforma) || erro.status !== 404) throw erro;
+  }
+  for (let pagina = 1; pagina <= 4; pagina++) {
+    const filtro = new URLSearchParams({ idContato: String(pedido.contato.id), pagina: String(pagina), limite: '100' });
+    const contas = await bling<Conta[]>(token, '/contas/receber?' + filtro);
+    if (contas.some(c => c.origem?.tipoOrigem === 'venda' && String(c.origem.id) === String(pedido.id))) return false;
+    if (contas.length < 100) return true;
+    await new Promise(resolve => setTimeout(resolve, 350));
+  }
+  return false;
 }

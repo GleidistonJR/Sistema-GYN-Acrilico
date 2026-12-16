@@ -100,7 +100,7 @@ function Formulario({ cartao, operacao, parcela, children, edicao, aoSalvar }: {
     return resultado;
   }, { erro: '' });
   return <form action={enviar} className="flex flex-wrap items-center gap-2" onSubmit={evento => {
-    if (operacao === 'removerPagamento' && !window.confirm('Estornar o recebimento desta parcela? A baixa será removida do cartão assim que o Bling confirmar a reabertura da conta.')) evento.preventDefault();
+    if (operacao === 'removerPagamento' && !window.confirm('Estornar o recebimento desta parcela? Se a conta já tiver sido removida no Bling, a baixa será removida do cartão após a conferência.')) evento.preventDefault();
     if (operacao === 'excluir' && !window.confirm('Excluir esta parcela? O total do cartão será recalculado.')) evento.preventDefault();
     if (operacao === 'enviarRecebimento' && !window.confirm('Confirmar o envio desta baixa para Contas a Receber no Bling?')) evento.preventDefault();
   }}>
