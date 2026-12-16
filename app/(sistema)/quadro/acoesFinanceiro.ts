@@ -43,8 +43,9 @@ export async function salvarEditorPedidoQuadro(id: string, form: FormData) {
   const datas = form.getAll('pagamentoData');
   const valores = form.getAll('pagamentoValor');
   const contato = Number(form.get('contato'));
-  const descricao = String(form.get('descricao') ?? '');
+  const descricao = String(form.get('descricao') ?? '').trim();
   const revisao = String(form.get('revisaoPedido') ?? '');
+  const confirmarRecebimentos = form.get('confirmarRecebimentos') === 'sim';
   if (!ids.length || ids.length > 50 || [skus, nomes, quantidades, precos].some(c => c.length !== ids.length)
     || !formas.length || formas.length > 50 || formas.length !== datas.length || formas.length !== valores.length
     || !Number.isSafeInteger(contato) || contato < 1 || descricao.length > 4000 || !/^[a-f0-9]{64}$/.test(revisao)) return { erro: 'Confira o comprador, os itens e as parcelas.' };
@@ -58,16 +59,22 @@ export async function salvarEditorPedidoQuadro(id: string, form: FormData) {
     || parcelas.some(p => !Number.isSafeInteger(p.forma) || p.forma < 1 || !prazoValido(p.vencimento) || !p.valor)) {
     return { erro: 'Confira os valores, quantidades, vencimentos e formas de pagamento.' };
   }
+  let estornoIniciado = false;
+  let pedidoAtualizado = false;
   try {
     const token = await tokenBling();
     await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
-      if (await tx.quadroParcela.findFirst({ where: { cartaoId: id,
-        OR: [{ baixa: { not: null } }, { contaReceberBling: { not: null } }, { comprovantes: { some: {} } }] }, select: { id: true } })) {
-        throw new RecebimentoBlingIndisponivel('Resolva as baixas e os comprovantes das parcelas antes de editar o pedido.');
+      if (!confirmarRecebimentos && await tx.quadroParcela.findFirst({ where: { cartaoId: id, baixa: { not: null } }, select: { id: true } })) {
+        throw new RecebimentoBlingIndisponivel('Reabra o editor e confirme o estorno dos recebimentos.');
       }
-      await gravarEditorPedidoBling(tx, token, id, { revisao, contato, descricao, itens, parcelas });
+      await gravarEditorPedidoBling(tx, token, id, { revisao, contato, descricao, itens, parcelas, confirmarRecebimentos },
+        () => { estornoIniciado = true; });
+      pedidoAtualizado = true;
+      await tx.quadroAnexo.updateMany({ where: { cartaoId: id, parcelaId: { not: null } }, data: { parcelaId: null } });
+      await tx.quadroParcela.deleteMany({ where: { cartaoId: id } });
       await sincronizarPlanoDoBling(tx, token, id, usuario.id);
+      await tx.quadroCartao.update({ where: { id }, data: { descricao } });
       await aplicarEtiquetasDePagamento(tx, id);
       await tx.quadroComentario.create({ data: { cartaoId: id,
         ...dadosAtividadeQuadro(usuario, 'Editou os dados e o parcelamento do pedido no Bling.') } });
@@ -77,6 +84,11 @@ export async function salvarEditorPedidoQuadro(id: string, form: FormData) {
     revalidatePath(`/quadro/cartao/${id}`);
     return { erro: '' };
   } catch (falha) {
+    const detalhe = falha instanceof Error ? ` ${falha.message}` : '';
+    if (pedidoAtualizado) {
+      return { erro: `O pedido foi salvo no Bling, mas o lançamento das contas ou a atualização do cartão ficou pendente. Reabra o editor para concluir.${detalhe}` };
+    }
+    if (estornoIniciado) return { erro: `O Bling iniciou o estorno, mas a atualização ficou pendente. Reabra o editor para conferir e concluir.${detalhe}` };
     if (falha instanceof RecebimentoBlingIndisponivel || falha instanceof ErroPlataforma) return { erro: falha.message };
     return { erro: 'Não foi possível confirmar a atualização. Confira o pedido no Bling antes de repetir.' };
   }

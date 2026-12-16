@@ -12,28 +12,45 @@ const campo = 'min-h-10 w-full min-w-0 rounded-lg border border-line-strong bg-s
 const acao = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-info-ink hover:bg-surface-muted disabled:opacity-50';
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const centavos = (v: number) => Math.round(v * 100);
+const somarItens = (itens: Dados['itens']) => itens.reduce((s, i) => s + Math.round(i.quantidade * centavos(i.valor)), 0);
 
 function FormularioPedido({ cartao, dados, fechar }: { cartao: string; dados: Dados; fechar: () => void }) {
   const [contato, setContato] = useState(dados.contato);
   const [itens, setItens] = useState(() => dados.itens.map((i, ordem) => ({ ...i, chave: String(ordem) })));
-  const [parcelas, setParcelas] = useState(() => dados.parcelas.length
-    ? dados.parcelas.map((p, ordem) => ({ ...p, chave: ordem }))
-    : [{ chave: 0, forma: 0, vencimento: new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date()),
-      valor: (dados.itens.reduce((s, i) => s + Math.round(i.quantidade * centavos(i.valor)), 0) + dados.ajuste) / 100 }]);
+  const [descricao, setDescricao] = useState(dados.descricao);
+  const [parcelas, setParcelas] = useState(() => {
+    const total = somarItens(dados.itens) + dados.ajuste;
+    const plano = dados.parcelas.length ? dados.parcelas.map((p, chave) => ({ ...p, chave })) : [
+      { chave: 0, forma: 0, vencimento: new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date()), valor: 0 },
+    ];
+    return plano.every(p => p.valor > 0) && plano.reduce((s, p) => s + centavos(p.valor), 0) === total
+      ? plano : distribuirParcelas(plano, total);
+  });
   const seq = useRef(dados.parcelas.length + 1);
+  const confirmacao = useRef<HTMLInputElement>(null);
   const [estado, salvar, pendente] = useActionState(async (_: { erro: string }, form: FormData) => {
     const resultado = await salvarEditorPedidoQuadro(cartao, form);
     if (!resultado.erro) fechar();
     return resultado;
   }, { erro: '' });
-  const total = itens.reduce((s, i) => s + Math.round(i.quantidade * centavos(i.valor)), 0) + dados.ajuste;
+  const total = somarItens(itens) + dados.ajuste;
   const totalParcelas = parcelas.reduce((s, p) => s + centavos(p.valor), 0);
+  const atualizarItens = (proximos: typeof itens) => {
+    setItens(proximos);
+    const novoTotal = somarItens(proximos) + dados.ajuste;
+    if (novoTotal !== total) setParcelas(atuais => distribuirParcelas(atuais, novoTotal));
+  };
   const alterarItem = (chave: string, dados: Partial<(typeof itens)[number]>) =>
-    setItens(atuais => atuais.map(i => i.chave === chave ? { ...i, ...dados } : i));
+    atualizarItens(itens.map(i => i.chave === chave ? { ...i, ...dados } : i));
   const alterarParcela = (chave: number, dados: Partial<(typeof parcelas)[number]>) =>
     setParcelas(atuais => atuais.map(p => p.chave === chave ? { ...p, ...dados } : p));
 
-  return <form action={salvar} className="space-y-4">
+  return <form action={salvar} className="space-y-4" onSubmit={e => {
+    if (!dados.temRecebimentos) return;
+    if (!window.confirm('Estornar os recebimentos deste pedido no Bling e gerar novas contas em aberto?')) e.preventDefault();
+    else if (confirmacao.current) confirmacao.current.value = 'sim';
+  }}>
+    <input ref={confirmacao} type="hidden" name="confirmarRecebimentos" />
     <input type="hidden" name="revisaoPedido" value={dados.revisao} />
     <input type="hidden" name="contato" value={contato.id} />
     {dados.bloqueio && <p role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning-ink">{dados.bloqueio}</p>}
@@ -63,13 +80,13 @@ function FormularioPedido({ cartao, dados, fechar }: { cartao: string; dados: Da
             <input name="preco" className={campo} type="number" step="0.01" min="0" required value={item.valor} onChange={e => alterarItem(item.chave, { valor: Number(e.target.value) })} />
           </label>
           <button type="button" aria-label={`Remover item ${i + 1}`} title="Remover item" disabled={itens.length === 1}
-            onClick={() => setItens(atuais => atuais.filter(l => l.chave !== item.chave))} className="self-end rounded-lg p-2.5 text-danger-ink disabled:opacity-40"><Trash2 size={17} /></button>
+            onClick={() => atualizarItens(itens.filter(l => l.chave !== item.chave))} className="self-end rounded-lg p-2.5 text-danger-ink disabled:opacity-40"><Trash2 size={17} /></button>
         </div>)}
-        <button type="button" className={acao} disabled={itens.length >= 50} onClick={() => setItens([...itens, {
+        <button type="button" className={acao} disabled={itens.length >= 50} onClick={() => atualizarItens([...itens, {
           chave: crypto.randomUUID(), id: undefined, sku: '', descricao: '', quantidade: 1, valor: 0,
         }])}><Plus size={16} /> Adicionar material</button>
         <label className="grid gap-1 text-sm">Descrição para produção
-          <textarea className={campo} name="descricao" rows={3} maxLength={4000} defaultValue={dados.descricao} />
+          <textarea className={campo} name="descricao" rows={3} maxLength={4000} value={descricao} onChange={e => setDescricao(e.target.value)} />
         </label>
       </section>
       <section className="space-y-2">
@@ -86,26 +103,35 @@ function FormularioPedido({ cartao, dados, fechar }: { cartao: string; dados: Da
             <input className={campo} name="pagamentoData" type="date" required value={p.vencimento} onChange={e => alterarParcela(p.chave, { vencimento: e.target.value })} />
           </label>
           <label className="grid gap-1 text-sm">Valor (R$)
-            <input className={campo} name="pagamentoValor" type="number" min="0.01" step="0.01" required value={p.valor || ''} onChange={e => alterarParcela(p.chave, { valor: Number(e.target.value) })} />
+            <input className={campo} name="pagamentoValor" type="number" min="0.01" step="0.01" required readOnly={parcelas.length === 1}
+              value={p.valor || ''} onChange={e => alterarParcela(p.chave, { valor: Number(e.target.value) })}
+              onBlur={e => {
+                const valor = centavos(Number(e.target.value));
+                if (valor < 1 || valor > total - parcelas.length + 1 || totalParcelas === total) return;
+                setParcelas(atuais => distribuirParcelas(atuais, total, { chave: p.chave, valor }));
+              }} />
           </label>
           <button type="button" aria-label={`Remover parcela ${i + 1}`} title="Remover parcela" disabled={parcelas.length === 1}
-            onClick={() => setParcelas(atuais => atuais.filter(l => l.chave !== p.chave))}
+            onClick={() => setParcelas(atuais => distribuirParcelas(atuais.filter(l => l.chave !== p.chave), total))}
             className="self-end rounded-lg p-2.5 text-danger-ink disabled:opacity-40"><Trash2 size={17} /></button>
         </div>)}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={acao} disabled={parcelas.length >= 50} onClick={() => setParcelas([...parcelas,
-            { chave: seq.current++, forma: parcelas.at(-1)?.forma ?? 0, vencimento: parcelas.at(-1)?.vencimento ?? '', valor: 0 }])}><Plus size={16} /> Adicionar parcela</button>
-          <button type="button" className={acao} disabled={total < parcelas.length}
-            onClick={() => setParcelas(distribuirParcelas(parcelas, total))}>Distribuir total</button>
+          <button type="button" className={acao} disabled={parcelas.length >= 50 || total <= parcelas.length}
+            onClick={() => setParcelas(distribuirParcelas([...parcelas,
+              { chave: seq.current++, forma: parcelas.at(-1)?.forma ?? 0, vencimento: parcelas.at(-1)?.vencimento ?? '', valor: 0 }], total))}><Plus size={16} /> Adicionar parcela</button>
         </div>
       </section>
     </fieldset>
     {estado.erro && <p role="alert" className="px-5 text-sm text-danger-ink">{estado.erro}</p>}
+    {descricao.length > 4000 && <p role="status" className="px-5 text-sm text-warning-ink">Reduza a descrição para até 4.000 caracteres.</p>}
     <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface p-4">
       <p className="text-sm">Total <strong>{moeda.format(total / 100)}</strong> · <span className={total !== totalParcelas ? 'text-warning-ink' : 'text-muted'}>Parcelas {moeda.format(totalParcelas / 100)}</span></p>
-      <button type="submit" className={acao} disabled={pendente || Boolean(dados.bloqueio) || total <= 0 || total !== totalParcelas}>
-        {pendente ? 'Salvando…' : 'Salvar alterações no Bling'}
-      </button>
+      <div className="flex gap-2">
+        <button type="button" className={acao} disabled={pendente} onClick={fechar}>Cancelar</button>
+        <button type="submit" className={acao} disabled={pendente || Boolean(dados.bloqueio) || total <= 0 || total !== totalParcelas || descricao.length > 4000}>
+          {pendente ? 'Salvando…' : 'Salvar'}
+        </button>
+      </div>
     </footer>
   </form>;
 }

@@ -156,16 +156,37 @@ export async function conferirPedidoEditavelBling(token: string, pedido: Pedido)
     || !Array.isArray(pedido.itens) || !pedido.itens.length || pedido.parcelas?.some(p => p.caut)) {
     throw new RecebimentoBlingIndisponivel('A edição exige um pedido em aberto, sem nota fiscal nem pagamento autorizado.');
   }
+  const vinculadas: Conta[] = [];
   for (let pagina = 1; pagina <= 4; pagina++) {
     const filtro = new URLSearchParams({ idContato: String(pedido.contato.id), pagina: String(pagina), limite: '100' });
     const contas = await bling<Conta[]>(token, '/contas/receber?' + filtro);
-    if (contas.some(c => c.origem?.tipoOrigem === 'venda' && c.origem.id === pedido.id)) {
-      throw new RecebimentoBlingIndisponivel('O pedido já tem contas lançadas. Estorne as contas em aberto no Bling antes de editar.');
-    }
-    if (contas.length < 100) return;
+    vinculadas.push(...contas.filter(c => c.origem?.tipoOrigem === 'venda' && c.origem.id === pedido.id));
+    if (contas.length < 100) return vinculadas;
     if (pagina === 4) throw new RecebimentoBlingIndisponivel('O Bling retornou muitas contas para confirmar se o pedido pode ser editado.');
     await new Promise(resolve => setTimeout(resolve, 350));
   }
+  return vinculadas;
+}
+
+export async function estornarContasParaEditarPedido(token: string, pedido: Pedido, contas: Conta[], confirmarRecebimentos: boolean,
+  aoIniciarEstorno: () => void) {
+  if (!contas.length) return;
+  const borderos = new Set<number>();
+  for (const resumo of contas) {
+    if (!idValido(resumo.id)) throw new RecebimentoBlingIndisponivel('O Bling retornou uma conta sem identificação.');
+    const conta = await bling<Conta>(token, '/contas/receber/' + resumo.id);
+    if (conta.id !== resumo.id || conta.origem?.tipoOrigem !== 'venda' || conta.origem.id !== pedido.id) {
+      throw new RecebimentoBlingIndisponivel('A conta diverge do pedido. Reabra o editor para conferir as alterações.');
+    }
+    if (conta.situacao === 1 && cents(conta.saldo) === cents(conta.valor) && conta.borderos?.length === 0) continue;
+    if (!confirmarRecebimentos) throw new RecebimentoBlingIndisponivel('Reabra o editor e confirme o estorno dos recebimentos.');
+    const bordero = await conferirBorderoIndividual(token, conta, cents(conta.valor));
+    if (borderos.has(bordero)) throw new RecebimentoBlingIndisponivel('O borderô está vinculado a mais de uma conta.');
+    borderos.add(bordero);
+  }
+  aoIniciarEstorno();
+  for (const id of borderos) await bling(token, '/borderos/' + id, undefined, { metodo: 'DELETE' });
+  await bling(token, '/pedidos/vendas/' + pedido.id + '/estornar-contas', undefined, { metodo: 'POST' });
 }
 
 async function localizarConta(tx: Prisma.TransactionClient, token: string, cartaoId: string, parcela: Parcela,
@@ -242,6 +263,20 @@ export async function sincronizarBaixaBling(tx: Prisma.TransactionClient, token:
   return idConta;
 }
 
+async function conferirBorderoIndividual(token: string, conta: Conta, centavos: number) {
+  const borderoId = conta.borderos?.[0];
+  if (conta.situacao !== 2 || cents(conta.saldo) !== 0 || conta.borderos?.length !== 1 || !idValido(borderoId)) {
+    throw new RecebimentoBlingIndisponivel('A conta tem baixas parciais ou múltiplos recebimentos. Revise o estorno em Gerenciar Recebimentos no Bling.');
+  }
+  const bordero = await bling<{ id: number; pagamentos?: { numeroDocumento?: string; valorPago?: number }[] }>(token, '/borderos/' + borderoId);
+  const item = bordero.pagamentos?.[0];
+  if (bordero.id !== borderoId || bordero.pagamentos?.length !== 1 || !conta.numeroDocumento?.trim()
+    || item?.numeroDocumento !== conta.numeroDocumento || cents(item.valorPago) !== centavos) {
+    throw new RecebimentoBlingIndisponivel('O borderô é agrupado ou diverge da parcela. Revise o estorno em Gerenciar Recebimentos no Bling.');
+  }
+  return borderoId;
+}
+
 export async function estornarRecebimentoBling(tx: Prisma.TransactionClient, cartaoId: string, parcela: Parcela) {
   const token = await tokenBling();
   let vinculo: Awaited<ReturnType<typeof localizarConta>>;
@@ -255,17 +290,8 @@ export async function estornarRecebimentoBling(tx: Prisma.TransactionClient, car
   const { conta, rota } = vinculo;
   const emAberto = (c: Conta) => c.situacao === 1 && cents(c.saldo) === parcela.centavos && c.borderos?.length === 0;
   if (emAberto(conta)) return;
-  const borderoId = conta.borderos?.[0];
-  if (conta.situacao !== 2 || cents(conta.saldo) !== 0 || conta.borderos?.length !== 1 || !idValido(borderoId)) {
-    throw new RecebimentoBlingIndisponivel('A conta tem baixas parciais ou múltiplos recebimentos. Revise o estorno em Gerenciar Recebimentos no Bling.');
-  }
   try {
-    const bordero = await bling<{ id: number; pagamentos?: { numeroDocumento?: string; valorPago?: number }[] }>(token, '/borderos/' + borderoId);
-    const item = bordero.pagamentos?.[0];
-    if (bordero.id !== borderoId || bordero.pagamentos?.length !== 1 || !conta.numeroDocumento?.trim()
-      || item?.numeroDocumento !== conta.numeroDocumento || cents(item.valorPago) !== parcela.centavos) {
-      throw new RecebimentoBlingIndisponivel('O borderô é agrupado ou diverge da parcela. Revise o estorno em Gerenciar Recebimentos no Bling.');
-    }
+    const borderoId = await conferirBorderoIndividual(token, conta, parcela.centavos);
     await bling(token, '/borderos/' + borderoId, undefined, { metodo: 'DELETE' });
   } catch (erro) {
     if (erro instanceof ErroPlataforma && [401, 403].includes(erro.status)) {
