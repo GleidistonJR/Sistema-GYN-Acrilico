@@ -13,6 +13,8 @@ export async function GET(request: Request) {
   const busca = (params.get('busca') || '').slice(0, 120);
   const etiqueta = (params.get('etiqueta') || '').slice(0, 100);
   const pagina = Math.max(1, Math.min(10000, Math.floor(Number(params.get('pagina')) || 1)));
+  const atePagina = Math.max(0, Math.min(10000, Math.floor(Number(params.get('atePagina')) || 0)));
+  const tamanho = (atePagina || 1) * 50;
   const fila = params.get('fila') || 'meus';
   const responsavel = fila === 'todos' ? (params.get('responsavel') || '').slice(0, 100) : '';
   const cumulativo = params.has('carteira');
@@ -67,7 +69,7 @@ export async function GET(request: Request) {
       WHERE ${visivel} AND ((${scope} ${search}) OR ${contatoDoPedido})
         AND NOT EXISTS (SELECT 1 FROM fixados f WHERE f.id = c.id)
       ORDER BY "pedidoEncontrado" DESC, ordem ASC NULLS LAST, c."ultimaMensagemEm" DESC NULLS LAST, c.nome, c.id
-      LIMIT 51 OFFSET ${(pagina - 1) * 50}
+      LIMIT ${tamanho + 1} OFFSET ${atePagina ? 0 : (pagina - 1) * 50}
     ), lista AS (
       SELECT id, ordem, "pedidoEncontrado" FROM fixados
       UNION ALL
@@ -86,7 +88,7 @@ export async function GET(request: Request) {
     prisma.etiqueta.findMany({ orderBy: { nome: 'asc' }, select: { id: true, nome: true } }),
   ]);
   const quantidadeFixados = exibirFixadosSempre ? clientes.filter(cliente => cliente.fixado).length : 0;
-  const limite = quantidadeFixados + 50;
+  const limite = quantidadeFixados + tamanho;
   return Response.json({ clientes: clientes.slice(0, limite), temMais: clientes.length > limite, etiquetas }, { headers: privado });
 }
 

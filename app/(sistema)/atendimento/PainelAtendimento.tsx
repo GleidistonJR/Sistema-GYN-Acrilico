@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Search, Plus, UserRound, MessageCircle, Tags, Settings2, X, ChevronLeft, ChevronRight, ChevronDown, MoreVertical, GripVertical, Pin, PinOff } from 'lucide-react';
+import { Search, Plus, UserRound, MessageCircle, Tags, Settings2, X, ChevronDown, MoreVertical, GripVertical, Pin, PinOff } from 'lucide-react';
 import Formulario from './Formulario';
 import GerenciarEtiquetas from './GerenciarEtiquetas';
 import EtiquetasCliente from './EtiquetasCliente';
@@ -57,8 +57,12 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
   const [modo, setModo] = useState(modoInicial);
   const [filtrosProntos, setFiltrosProntos] = useState(false);
   const menuFiltros = useRef<HTMLDetailsElement>(null);
-  const [pagina, setPagina] = useState(1);
+  const listaConversas = useRef<HTMLDivElement>(null);
+  const fimDaLista = useRef<HTMLDivElement>(null);
+  const paginasCarregadas = useRef(1);
   const [mais, setMais] = useState(false);
+  const [carregandoMais, setCarregandoMais] = useState(false);
+  const [erroMais, setErroMais] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [online, setOnline] = useState(false);
@@ -176,12 +180,23 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     setSelecionado(atual => atual?.id === id ? { ...atual, nome } : atual);
     window.dispatchEvent(new Event('atendimento:atualizar'));
   }
+  const reiniciarLista = useCallback(() => {
+    requestId.current++;
+    abort.current?.abort();
+    busy.current = null;
+    pending.current = false;
+    paginasCarregadas.current = 1;
+    setMais(false);
+    setErroMais(false);
+    setCarregandoMais(false);
+    if (listaConversas.current) listaConversas.current.scrollTop = 0;
+  }, []);
   const marcarLida = useCallback((id: string) => setClientes(atuais => atuais.map(c => c.id === id ? { ...c, naoLida: false } : c)), []);
   const mudarFiltros = useCallback((carteiras: string[], etiquetas: string[], modo: ModoFiltro) => {
     setCarteirasAtivas(carteiras);
     setEtiquetasAtivas(etiquetas);
     setModo(modo);
-    setPagina(1);
+    reiniciarLista();
     const url = new URL(window.location.href);
     url.searchParams.delete('fila');
     url.searchParams.delete('responsavel');
@@ -196,7 +211,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     } catch {
       // A seleção continua disponível na URL quando o navegador bloqueia o armazenamento.
     }
-  }, [chaveFiltros]);
+  }, [chaveFiltros, reiniciarLista]);
 
   useEffect(() => {
     if (filtrosProntos) return;
@@ -220,15 +235,18 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     return () => window.clearTimeout(timer);
   }, [chaveFiltros, etiquetasIniciais, filtrosProntos, mudarFiltros, responsaveis]);
 
-  const carregar = useCallback(async () => {
-    const key = JSON.stringify([carteirasAtivas, busca, etiquetasAtivas, pagina, modo]);
-    if (busy.current === key) { pending.current = true; return; }
+  const carregar = useCallback(async (ampliar = false) => {
+    const key = JSON.stringify([carteirasAtivas, busca, etiquetasAtivas, modo]);
+    if (busy.current === key && !ampliar) { pending.current = true; return; }
+    const atePagina = Math.min(10000, paginasCarregadas.current + Number(ampliar));
+    if (ampliar && atePagina === paginasCarregadas.current) { setMais(false); return; }
     busy.current = key;
     const version = ++requestId.current;
     abort.current?.abort();
     const controller = new AbortController(); abort.current = controller;
+    if (ampliar) { setCarregandoMais(true); setErroMais(false); }
     try {
-      const params = new URLSearchParams({ busca, pagina: String(pagina), fixados: '1', buscarPedido: '1', modo });
+      const params = new URLSearchParams({ busca, atePagina: String(atePagina), fixados: '1', buscarPedido: '1', modo });
       for (const id of carteirasAtivas.length ? carteirasAtivas : ['']) params.append('carteira', id);
       for (const id of etiquetasAtivas) params.append('etiqueta', id);
       const response = await fetch('/api/atendimento/clientes?' + params, { cache: 'no-store', signal: controller.signal });
@@ -242,6 +260,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
         mudarFiltros(carteirasAtivas, etiquetasValidas, modo);
         return;
       }
+      paginasCarregadas.current = atePagina;
       setClientes(data.clientes); setMais(data.temMais); setErro('');
       const id = entrada.current ?? selectedId;
       if (!id) return;
@@ -260,9 +279,20 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
       } else if (resumo) {
         setSelecionado(atual => atual?.id === id ? { ...atual, ...resumo.cliente } : atual);
       }
-    } catch (error) { if (!controller.signal.aborted) setErro(error instanceof Error ? error.message : 'Falha na atualização.'); }
-    finally { if (version === requestId.current) { busy.current = null; setCarregando(false); if (pending.current) { pending.current = false; void carregar(); } } }
-  }, [carteirasAtivas, busca, etiquetasAtivas, pagina, modo, escolher, selectedId, mudarFiltros]);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (ampliar) setErroMais(true);
+        else setErro(error instanceof Error ? error.message : 'Falha na atualização.');
+      }
+    } finally {
+      if (version === requestId.current) {
+        busy.current = null;
+        setCarregando(false);
+        setCarregandoMais(false);
+        if (pending.current) { pending.current = false; void carregar(); }
+      }
+    }
+  }, [carteirasAtivas, busca, etiquetasAtivas, modo, escolher, selectedId, mudarFiltros]);
 
   async function organizarFixados(id: string, acao: 'fixar' | 'desafixar' | 'antes' | 'depois', alvo?: string) {
     if (fixacaoEmCurso.current) return;
@@ -288,6 +318,19 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
     window.addEventListener('atendimento:atualizar', invalidate);
     return () => { clearTimeout(timer); clearTimeout(refresh); requests.current++; busy.current = null; pending.current = false; abort.current?.abort(); window.removeEventListener('atendimento:atualizar', invalidate); };
   }, [carregar, busca, filtrosProntos]);
+
+  useEffect(() => {
+    const root = listaConversas.current;
+    const fim = fimDaLista.current;
+    if (!root || !fim || !mais || carregandoMais || erroMais) return;
+    const observer = new IntersectionObserver(([entrada]) => {
+      if (!entrada.isIntersecting) return;
+      observer.disconnect();
+      void carregar(true);
+    }, { root, rootMargin: '0px 0px 240px' });
+    observer.observe(fim);
+    return () => observer.disconnect();
+  }, [mais, carregandoMais, erroMais, carregar]);
 
   useEffect(() => {
     let source: EventSource | null = null;
@@ -349,7 +392,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
           <span role="img" title={online ? 'Atualização em tempo real ativa' : 'Reconectando atualização automática'} className={`mr-1 size-2 shrink-0 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`} aria-label={online ? 'Tempo real ativo' : 'Reconectando'} />
         </div>
         <div className="flex items-center gap-2">
-          <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-surface px-3 py-2.5 text-muted"><Search size={17} className="shrink-0" /><input aria-label="Buscar cliente por nome, telefone ou pedido" value={busca} onChange={e => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar nome, telefone ou pedido" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted" /></label>
+          <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-surface px-3 py-2.5 text-muted"><Search size={17} className="shrink-0" /><input aria-label="Buscar cliente por nome, telefone ou pedido" value={busca} onChange={e => { reiniciarLista(); setBusca(e.target.value); }} placeholder="Buscar nome, telefone ou pedido" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted" /></label>
           <button type="button" onClick={() => setModal('cliente')} title="Novo cliente" aria-label="Novo cliente" className="grid size-11 shrink-0 place-items-center rounded-full bg-chat-action text-white hover:bg-emerald-800"><Plus size={20} /></button>
         </div>
         <details ref={menuFiltros} className="group relative" onKeyDown={event => {
@@ -402,7 +445,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
           </div>
         </details>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:var(--line-strong)_transparent]">
+      <div ref={listaConversas} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:var(--line-strong)_transparent]">
         {erro && <p role="alert" className="px-5 py-3 text-xs text-warning-ink">{erro}</p>}
         {carregando && <p className="p-8 text-center text-sm text-muted">Carregando clientes…</p>}
         {!carregando && !clientes.length && <p className="p-8 text-center text-sm text-muted">Nenhum cliente nesta lista.</p>}
@@ -467,11 +510,12 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
             </button>}
           </div>}
         </div>)}
+        {mais && <div ref={fimDaLista} className="min-h-px">
+          {carregandoMais && <p role="status" className="p-4 text-center text-sm text-muted">Carregando mais conversas…</p>}
+          {erroMais && <button type="button" onClick={() => void carregar(true)} className="w-full p-4 text-sm text-info-ink">Tentar carregar mais conversas</button>}
+        </div>}
       </div>
-      <div className="flex h-14 shrink-0 items-center justify-between border-t border-line px-4 text-muted">
-        <div className="flex items-center gap-3"><button disabled={pagina === 1} onClick={() => setPagina(p => p - 1)} aria-label="Página anterior" className="rounded p-1 disabled:opacity-25"><ChevronLeft size={18} /></button><span className="text-xs">{pagina}</span><button disabled={!mais} onClick={() => setPagina(p => p + 1)} aria-label="Próxima página" className="rounded p-1 disabled:opacity-25"><ChevronRight size={18} /></button></div>
-        {usuario.role === 'ADMIN' && <div className="flex gap-2"><button onClick={() => setModal('etiqueta')} aria-label="Gerenciar etiquetas" title="Gerenciar etiquetas" className="rounded p-2 hover:bg-foreground/5"><Tags size={18} /></button><Link href="/atendimento/conexao" aria-label="Conexão WhatsApp" title="Conexão WhatsApp" className="rounded p-2 hover:bg-foreground/5"><Settings2 size={18} /></Link></div>}
-      </div>
+      {usuario.role === 'ADMIN' && <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-line px-4 text-muted"><button onClick={() => setModal('etiqueta')} aria-label="Gerenciar etiquetas" title="Gerenciar etiquetas" className="rounded p-2 hover:bg-foreground/5"><Tags size={18} /></button><Link href="/atendimento/conexao" aria-label="Conexão WhatsApp" title="Conexão WhatsApp" className="rounded p-2 hover:bg-foreground/5"><Settings2 size={18} /></Link></div>}
     </aside>
     <main className={`${painelComercial ? 'hidden lg:flex' : selecionado ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>
       {selecionado ? <Conversa key={selecionado.id} cliente={selecionado} fotoUrl={fotos[selecionado.id]} usuario={usuario}
