@@ -48,6 +48,69 @@ export async function totalPedidoBling(tx: Pick<Prisma.TransactionClient, 'quadr
 }
 
 type PlanoParcela = { vencimento: string; centavos: number; formaBling: string | null };
+const chavePlano = (p: PlanoParcela) => JSON.stringify([p.vencimento, p.centavos, p.formaBling]);
+
+export async function sincronizarPlanoDoBling(tx: Prisma.TransactionClient, token: string, cartaoId: string) {
+  const pedido = await localizarPedido(tx, token, cartaoId);
+  const plano = (pedido.parcelas ?? []).map(p => ({
+    vencimento: p.dataVencimento, centavos: cents(p.valor), formaBling: idValido(p.formaPagamento?.id) ? String(p.formaPagamento.id) : null,
+  }));
+  if (!plano.length || plano.some(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.vencimento)
+    || !Number.isSafeInteger(p.centavos) || p.centavos <= 0 || p.centavos > 2147483647)
+    || cents(pedido.total) !== plano.reduce((total, p) => total + p.centavos, 0)) {
+    throw new RecebimentoBlingIndisponivel('O pedido no Bling está sem parcelas válidas que fechem com o total.');
+  }
+  if (pedido.situacao?.valor === 2) throw new RecebimentoBlingIndisponivel('O pedido está cancelado no Bling.');
+  if (!idValido(pedido.contato?.id)) throw new RecebimentoBlingIndisponivel('Não foi possível confirmar o contato do pedido no Bling.');
+  const contas: Conta[] = [];
+  for (let pagina = 1; pagina <= 4; pagina++) {
+    const filtro = new URLSearchParams({ idContato: String(pedido.contato.id), pagina: String(pagina), limite: '100' });
+    const lote = await bling<Conta[]>(token, '/contas/receber?' + filtro);
+    contas.push(...lote.filter(c => c.origem?.tipoOrigem === 'venda' && c.origem.id === pedido.id
+      || c.origem?.tipoOrigem === 'notafiscal' && idValido(pedido.notaFiscal?.id) && c.origem.id === pedido.notaFiscal.id));
+    if (lote.length < 100) break;
+    if (pagina === 4) throw new RecebimentoBlingIndisponivel('Não foi possível conferir todas as contas deste contato. Tente pelo Bling.');
+    await new Promise(resolve => setTimeout(resolve, 350));
+  }
+  const atuais = await tx.quadroParcela.findMany({ where: { cartaoId }, orderBy: { ordem: 'asc' },
+    include: { _count: { select: { comprovantes: true } } } });
+  const restantes = [...atuais];
+  const pares = plano.map(dados => {
+    const indice = restantes.findIndex(p => chavePlano(p) === chavePlano(dados));
+    return { dados, atual: indice < 0 ? undefined : restantes.splice(indice, 1)[0] };
+  });
+  if (restantes.some(p => p.baixa || p.contaReceberBling || p._count.comprovantes)) {
+    throw new RecebimentoBlingIndisponivel('O plano do Bling diverge de parcelas com baixa ou comprovante no cartão. Confira essas parcelas antes de sincronizar.');
+  }
+  if (restantes.length) await tx.quadroParcela.deleteMany({ where: { id: { in: restantes.map(p => p.id) }, cartaoId } });
+  let ultima = Math.max(-1, ...atuais.map(p => p.ordem));
+  let confirmadas = 0;
+  for (const { dados, atual } of pares) {
+    const chave = chavePlano(dados);
+    const elegiveis = contas.filter(c => idValido(c.id) && chavePlano({
+      vencimento: c.vencimento, centavos: cents(c.valor), formaBling: String(c.formaPagamento?.id),
+    }) === chave);
+    const conta = plano.filter(p => chavePlano(p) === chave).length === 1 && elegiveis.length === 1 ? elegiveis[0] : undefined;
+    const vinculo = conta && (conta.situacao === 2) ? String(conta.id) : null;
+    const pertence = vinculo && (!atual?.contaReceberBling || atual.contaReceberBling === vinculo)
+      && !await tx.quadroParcela.findFirst({ where: { contaReceberBling: vinculo, ...(atual ? { id: { not: atual.id } } : {}) }, select: { id: true } });
+    const pagamento = pertence ? { baixa: atual?.baixa === 'manual' ? 'manual' : 'bling', contaReceberBling: vinculo } : {};
+    if (pertence) confirmadas++;
+    if (atual) {
+      if (pertence) await tx.quadroParcela.update({ where: { id: atual.id }, data: pagamento });
+    } else {
+      await tx.quadroParcela.create({ data: { ...dados, ...pagamento, cartaoId, ordem: ++ultima } });
+    }
+  }
+  const cartao = await tx.quadroCartao.findUniqueOrThrow({ where: { id: cartaoId }, select: { descricao: true } });
+  const itens = Array.isArray(pedido.itens) ? pedido.itens.flatMap(item =>
+    typeof item?.descricao === 'string' && item.descricao.trim() && typeof item.quantidade === 'number'
+      ? [`${item.quantidade} × ${item.descricao.trim()}`] : []) : [];
+  await tx.quadroCartao.update({ where: { id: cartaoId }, data: {
+    financeiroConsultadoEm: new Date(), ...(cartao.descricao.trim() || !itens.length ? {} : { descricao: itens.join('\n').slice(0, 4000) }),
+  } });
+  return { parcelas: plano.length, confirmadas };
+}
 
 export async function substituirPlanoBling(tx: Prisma.TransactionClient, token: string, cartaoId: string,
   anterior: PlanoParcela[], novo: PlanoParcela[]) {

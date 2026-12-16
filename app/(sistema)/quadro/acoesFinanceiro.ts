@@ -3,13 +3,13 @@
 import { revalidatePath } from 'next/cache';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
-import { aplicarEtiquetasDePagamento, bloquearFinanceiro, importarParcelasQuadro } from '@/lib/integracoes/financeiroQuadro';
+import { aplicarEtiquetasDePagamento, bloquearFinanceiro } from '@/lib/integracoes/financeiroQuadro';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { idQuadro } from '@/lib/quadro';
 import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { ErroPlataforma, tokenBling } from '@/lib/integracoes/bling';
-import { estornarRecebimentoBling, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, substituirPlanoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
+import { estornarRecebimentoBling, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, sincronizarPlanoDoBling, substituirPlanoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const prazoValido = (data: string) => /^\d{4}-\d{2}-\d{2}$/.test(data) && data >= '0001-01-01'
@@ -76,6 +76,31 @@ export async function conferirTotalFinanceiroBling(id: string) {
   }
 }
 
+export async function sincronizarPedidoQuadro(id: string) {
+  const usuario = await exigirUsuario(PERFIS_QUADRO);
+  if (!idQuadro(id)) return { erro: 'Cartão indisponível.' };
+  try {
+    const token = await tokenBling();
+    const resultado = await prisma.$transaction(async tx => {
+      await bloquearFinanceiro(tx, id);
+      const dados = await sincronizarPlanoDoBling(tx, token, id);
+      await aplicarEtiquetasDePagamento(tx, id);
+      await tx.quadroComentario.create({ data: { cartaoId: id,
+        ...dadosAtividadeQuadro(usuario, `Sincronizou o pedido do Bling. Parcelas: ${dados.parcelas}. Pagamentos confirmados: ${dados.confirmadas}.`) } });
+      return dados;
+    }, { timeout: 55_000 });
+    revalidatePath('/quadro');
+    revalidatePath(`/quadro/cartao/${id}`);
+    return { mensagem: `${resultado.parcelas} parcela(s) sincronizada(s). ${resultado.confirmadas} pagamento(s) confirmado(s) no Bling.` };
+  } catch (erro) {
+    if (erro instanceof RecebimentoBlingIndisponivel) return { erro: erro.message };
+    if (erro instanceof ErroPlataforma && [401, 403].includes(erro.status)) {
+      return { erro: 'Confira as permissões de Pedidos de Venda e Contas a Receber e reconecte o Bling.' };
+    }
+    return { erro: 'Não foi possível sincronizar o pedido com o Bling agora.' };
+  }
+}
+
 export async function editarParcelasQuadro(id: string, form: FormData) {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
   const operacao = form.get('operacao');
@@ -136,15 +161,6 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
   const operacao = form.get('operacao');
   if (!idQuadro(id)) return { erro: 'Cartão indisponível.' };
-  if (operacao === 'importar') {
-    try {
-      if (!await importarParcelasQuadro(id)) return { erro: 'Nenhuma parcela encontrada para este cartão no Bling.' };
-      revalidatePath(`/quadro/cartao/${id}`);
-      return { erro: '' };
-    } catch {
-      return { erro: 'Não foi possível importar as parcelas do Bling agora.' };
-    }
-  }
   const parcela = form.get('parcela');
   const anexo = form.get('anexo');
   if (!idQuadro(parcela) || (operacao !== 'baixar' && operacao !== 'enviarRecebimento' && operacao !== 'removerPagamento' && operacao !== 'vincular')

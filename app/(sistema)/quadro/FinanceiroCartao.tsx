@@ -2,8 +2,8 @@
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
-import { Banknote, Check, Clock3, CloudUpload, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
-import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, editarParcelasQuadro, reparcelarNoBling } from './acoesFinanceiro';
+import { Banknote, Check, Clock3, CloudUpload, Paperclip, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, editarParcelasQuadro, reparcelarNoBling, sincronizarPedidoQuadro } from './acoesFinanceiro';
 import AnexosCartao from './AnexosCartao';
 import EnviarAnexo from './EnviarAnexo';
 import { SalvarQuadro } from './FormularioQuadro';
@@ -14,6 +14,19 @@ type Anexo = { id: string; nome: string; mime: string; urlExterna: string | null
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataPagamento = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
 const iconeParcela = 'grid size-8 shrink-0 place-items-center';
+
+function SincronizarBling({ cartao }: { cartao: string }) {
+  const [estado, sincronizar, pendente] = useActionState<{ erro?: string; mensagem?: string }>(
+    () => sincronizarPedidoQuadro(cartao), {});
+  return <form action={sincronizar} className="space-y-1">
+    <button type="submit" disabled={pendente} className="inline-flex items-center gap-1.5 text-sm font-semibold text-info-ink hover:underline disabled:opacity-50">
+      <RefreshCw size={14} aria-hidden="true" className={pendente ? 'animate-spin' : undefined} />
+      {pendente ? 'Sincronizando…' : 'Sincronizar com Bling'}
+    </button>
+    {estado.erro && <p role="alert" className="text-xs text-danger-ink">{estado.erro}</p>}
+    {estado.mensagem && <p role="status" className="text-xs text-success-ink">{estado.mensagem}</p>}
+  </form>;
+}
 
 function ReajustarParcelas({ cartao, parcelas, fechar }: { cartao: string; parcelas: Parcela[]; fechar: () => void }) {
   const formas = [...new Set(parcelas.flatMap(p => p.formaBling ?? []))];
@@ -123,9 +136,9 @@ function CamposParcela({ parcela }: { parcela?: Parcela }) {
   </>;
 }
 
-export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling, parcelasEditadas, integrarRecebimentos }: {
+export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling, integrarRecebimentos }: {
   cartao: string; parcelas: Parcela[]; anexos: Anexo[]; somenteLeitura: boolean; administrador: boolean; numeroBling: string | null;
-  parcelasEditadas: boolean; integrarRecebimentos: boolean;
+  integrarRecebimentos: boolean;
 }) {
   const [comprovantesAbertos, setComprovantesAbertos] = useState<string | null>(null);
   const [editando, setEditando] = useState<string | null>(null);
@@ -148,6 +161,7 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
         aria-expanded={editando === 'nova'} onClick={() => setEditando(editando === 'nova' ? null : 'nova')}
         className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted`}><Plus size={18} aria-hidden="true" /></button>}
     </header>
+    {!somenteLeitura && numeroBling && <SincronizarBling key={numeroBling} cartao={cartao} />}
     {!somenteLeitura && editando === 'plano' && <ReajustarParcelas cartao={cartao} parcelas={parcelas} fechar={() => setEditando(null)} />}
     {!somenteLeitura && editando === 'nova' && <Formulario cartao={cartao} operacao="adicionar" edicao aoSalvar={() => setEditando(null)}>
       <CamposParcela />
@@ -234,9 +248,7 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
       </ol>
     </> : <>
       <p className="text-sm text-muted">Sem parcelas no cartão.</p>
-      {numeroBling && !parcelasEditadas && <Formulario cartao={cartao} operacao="importar">
-        <SalvarQuadro>Buscar parcelas no Bling</SalvarQuadro>
-      </Formulario>}
+      {!numeroBling && !somenteLeitura && <p className="text-xs text-muted">Para vincular uma venda do Bling, comece o título com o número do pedido.</p>}
     </>}
   </section>;
 }
