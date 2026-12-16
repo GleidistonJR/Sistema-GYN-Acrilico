@@ -1,6 +1,7 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { chaveCartaoLocal, idCartaoLocal } from '@/lib/chaveCartao';
+import { tipoEtiquetaFinanceira } from '@/lib/etiquetasFinanceiras';
 
 const normalizar = (nome: string) => nome.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
 
@@ -12,17 +13,15 @@ export async function dadosPedidosQuadro(chaves: string[]) {
     select: { id: true, atalhoTrello: true, titulo: true, arquivadoEm: true,
       coluna: { select: { nome: true, arquivada: true } },
       espelhos: { select: { coluna: { select: { nome: true, arquivada: true } } } },
-      etiquetas: { select: { id: true, nome: true } } },
+      etiquetas: { select: { id: true, nome: true, chave: true } } },
   });
   return new Map(cartoes.map(cartao => {
     const chave = cartao.atalhoTrello ?? chaveCartaoLocal(cartao.id);
     const colunas = [{ nome: cartao.coluna.nome, cartao: chave, arquivado: Boolean(cartao.arquivadoEm || cartao.coluna.arquivada) },
       ...cartao.espelhos.map(espelho => ({ nome: espelho.coluna.nome, cartao: chave, arquivado: espelho.coluna.arquivada }))];
-    const etiquetas = cartao.etiquetas.map(etiqueta => {
-      const nome = normalizar(etiqueta.nome);
-      return { ...etiqueta, financeiro: nome === 'financeiro - pagamento total' ? 'total'
-        : nome === 'financeiro - entrada' ? 'entrada' : null };
-    });
+    const etiquetas = cartao.etiquetas.map(etiqueta => ({
+      id: etiqueta.id, nome: etiqueta.nome, financeiro: tipoEtiquetaFinanceira(etiqueta),
+    }));
     const entregue = /^(?:entregue|entregues)$/.test(normalizar(cartao.coluna.nome));
     return [chave, { id: cartao.id, titulo: cartao.titulo, situacao: { colunas, etiquetas, estado: entregue ? 'entregue' : 'andamento' } }];
   }));

@@ -14,6 +14,7 @@ import ResponsaveisCartao from '../../ResponsaveisCartao';
 import ContatosPedido from '../../ContatosPedido';
 import OrdemChecklist from '../../OrdemChecklist';
 import EtiquetasCartao from '../../EtiquetasCartao';
+import FinanceiroCartao from '../../FinanceiroCartao';
 import { CriarEspelhoQuadro, LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro, SelecionarEntregaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
@@ -58,6 +59,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
         orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], skip: (pagina - 1) * 30, take: 31 },
       anexos: { orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }] },
       etiquetas: { orderBy: { nome: 'asc' } },
+      parcelas: { orderBy: [{ vencimento: 'asc' }, { ordem: 'asc' }] },
     } }),
     prisma.quadroColuna.findMany({ where: { arquivada: false }, orderBy: [{ posicao: 'asc' }, { criadaEm: 'asc' }, { id: 'asc' }] }),
     prisma.quadroEtiqueta.findMany({ orderBy: { nome: 'asc' } }),
@@ -151,13 +153,16 @@ export default async function CartaoQuadro({ params, searchParams }: {
         <section className={secao}>
           <h2 className="flex items-center gap-2 font-bold"><Paperclip size={17} aria-hidden="true" /> Anexos</h2>
           {!somenteLeitura && <EnviarAnexo cartao={id} />}
-          <AnexosCartao anexos={cartao.anexos} podeExcluir={!somenteLeitura && !origem} />
+          <AnexosCartao anexos={cartao.anexos.filter(anexo => !anexo.parcelaId)} podeExcluir={!somenteLeitura && !origem} />
         </section>
       </div>
 
       <aside className="min-w-0 space-y-5">
         {podeGerenciarContatos && <ContatosPedido cartao={id} contatos={contatos} />}
-        <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura} podeEditar={!origem} />
+        <FinanceiroCartao cartao={id} parcelas={cartao.parcelas} anexos={cartao.anexos} somenteLeitura={somenteLeitura}
+          administrador={usuario.role === 'ADMIN'} numeroBling={numeroBling} />
+        <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura}
+          podeEditar={!origem} administrador={usuario.role === 'ADMIN'} />
         <section className={secao}>
           <h2 className="font-bold">Colunas e espelhos</h2>
           {!somenteLeitura && destinos.length > 0 ? <FormularioQuadro key={cartao.colunaId} operacao="mover" cartao={id}>

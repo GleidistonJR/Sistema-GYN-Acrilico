@@ -6,7 +6,7 @@ import { LIMITE_ANEXO_QUADRO } from '@/lib/quadro';
 import { arquivosColados } from '@/lib/arquivosColados';
 import { useAcompanharAnexo } from './EdicaoTextoCartao';
 
-export default function EnviarAnexo({ cartao }: { cartao: string }) {
+export default function EnviarAnexo({ cartao, parcela }: { cartao: string; parcela?: string }) {
   const router = useRouter();
   const acompanharAnexo = useAcompanharAnexo();
   const ocupado = useRef(false);
@@ -27,6 +27,7 @@ export default function EnviarAnexo({ cartao }: { cartao: string }) {
         }
         const dados = new FormData();
         dados.set('cartao', cartao);
+        if (parcela) dados.set('parcela', parcela);
         dados.set('arquivo', arquivo);
         try {
           const resposta = await fetch('/api/quadro/anexos', { method: 'POST', body: dados });
@@ -45,7 +46,7 @@ export default function EnviarAnexo({ cartao }: { cartao: string }) {
       setEnviando(false);
     }
     return falhas.length === 0;
-  }, [cartao, router]);
+  }, [cartao, parcela, router]);
 
   const enviar = useCallback((arquivos: File[]) => {
     if (!arquivos.length) return;
@@ -57,6 +58,7 @@ export default function EnviarAnexo({ cartao }: { cartao: string }) {
   }, [acompanharAnexo, enviarLote]);
 
   useEffect(() => {
+    if (parcela) return;
     function colar(evento: ClipboardEvent) {
       if (evento.defaultPrevented || (evento.target instanceof Element && evento.target.closest('dialog'))) return;
       const arquivos = arquivosColados(evento.clipboardData);
@@ -75,16 +77,16 @@ export default function EnviarAnexo({ cartao }: { cartao: string }) {
       document.removeEventListener('paste', colar);
       window.removeEventListener('message', receber);
     };
-  }, [enviar]);
+  }, [enviar, parcela]);
 
   return <div className="space-y-2" aria-busy={enviando}>
-    <input type="file" multiple disabled={enviando} aria-label="Arquivo para anexar"
+    <input type="file" multiple disabled={enviando} aria-label={parcela ? 'Anexar comprovante' : 'Arquivo para anexar'}
       onChange={evento => {
         const arquivos = Array.from(evento.currentTarget.files ?? []);
         evento.currentTarget.value = '';
         enviar(arquivos);
       }} className="max-w-full text-sm file:mr-2 file:rounded-lg file:border file:border-line file:bg-surface-muted file:px-3 file:py-2 file:text-foreground disabled:opacity-50" />
-    <p className="text-xs text-muted">Escolha arquivos ou cole com Ctrl+V. Até 10 MB por arquivo.</p>
+    <p className="text-xs text-muted">{!parcela && 'Escolha arquivos ou cole com Ctrl+V. '}Até 10 MB por arquivo.</p>
     {enviando && <p role="status" className="text-sm text-muted">Anexando arquivos…</p>}
     {erro && <p role="alert" className="whitespace-pre-line text-sm text-danger-ink">{erro}</p>}
   </div>;

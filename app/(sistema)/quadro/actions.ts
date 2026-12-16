@@ -11,6 +11,7 @@ import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro } f
 import { chaveCartaoLocal } from '@/lib/chaveCartao';
 import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
 import { idsOrdenadosDaColuna } from '@/lib/cartoesQuadro';
+import { etiquetaEntrada, etiquetaTotal, tipoEtiquetaFinanceira } from '@/lib/etiquetasFinanceiras';
 
 function campo(form: FormData, chave: string, limite: number, opcional = false) {
   const bruto = form.get(chave);
@@ -355,18 +356,28 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             const nome = campo(form, 'nome', 80);
             const cor = campo(form, 'cor', 16).toLowerCase();
             if (!corHexEtiquetaQuadro.test(cor) && !Object.hasOwn(coresEtiquetasQuadro, cor)) throw new Error('Informe uma cor hexadecimal válida.');
-            const anterior = await tx.quadroEtiqueta.findUnique({ where: { id: etiqueta }, select: { nome: true, cor: true } });
+            const anterior = await tx.quadroEtiqueta.findUnique({ where: { id: etiqueta }, select: { chave: true, nome: true, cor: true } });
             if (!anterior) throw new Error('Etiqueta indisponível.');
             if (anterior.nome !== form.get('nomeAnterior') || anterior.cor !== form.get('corAnterior')) {
               throw new Error('Esta etiqueta foi alterada em outra sessão. Reabra a edição para atualizar.');
             }
             if (anterior.nome === nome && anterior.cor === cor) break;
+            const tipoFinanceiro = tipoEtiquetaFinanceira(anterior);
+            if (tipoFinanceiro && usuario.role !== 'ADMIN' && nome !== anterior.nome) {
+              throw new Error('Apenas administradores podem renomear esta etiqueta financeira.');
+            }
             const chave = nome.toLocaleLowerCase('pt-BR');
+            if ((chave === etiquetaEntrada && tipoFinanceiro !== 'entrada') || (chave === etiquetaTotal && tipoFinanceiro !== 'total')) {
+              throw new Error('Este nome está reservado para o financeiro.');
+            }
             const renomeada = chave !== anterior.nome.toLocaleLowerCase('pt-BR');
             if (renomeada && await tx.quadroEtiqueta.findFirst({
               where: { id: { not: etiqueta }, nome: { equals: nome, mode: 'insensitive' } }, select: { id: true },
             })) throw new Error('Já existe uma etiqueta com esse nome.');
-            await tx.quadroEtiqueta.update({ where: { id: etiqueta }, data: { nome, cor, ...(renomeada ? { chave } : {}) } });
+            const chaveFinanceira = tipoFinanceiro === 'entrada' ? etiquetaEntrada : etiquetaTotal;
+            const gravada = await tx.quadroEtiqueta.updateMany({ where: { id: etiqueta, nome: anterior.nome, cor: anterior.cor, chave: anterior.chave },
+              data: { nome, cor, ...(renomeada ? { chave: tipoFinanceiro ? chaveFinanceira : chave } : {}) } });
+            if (!gravada.count) throw new Error('Esta etiqueta foi alterada em outra sessão. Reabra a edição para atualizar.');
             await registrar(anterior.nome === nome ? `Mudou a cor da etiqueta “${nome}”.` : `Editou a etiqueta “${anterior.nome}” para “${nome}”.`);
             break;
           }

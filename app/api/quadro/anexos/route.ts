@@ -14,6 +14,7 @@ import { mesmaOrigem, privado } from '@/lib/whatsapp/acesso';
 import { abrirAnexoTrello, anexarAoCartaoTrello } from '@/lib/integracoes/trello';
 import { quadroTrelloAtivo, quadroTrelloLeitura } from '@/lib/integracoes/quadroTrello';
 import { dadosAtividadeQuadro } from '@/lib/atividadeQuadro';
+import { bloquearFinanceiro } from '@/lib/integracoes/financeiroQuadro';
 
 function armazenamento() {
   const configurado = process.env.GYN_QUADRO_ANEXOS_DIR;
@@ -32,6 +33,8 @@ export async function POST(request: Request) {
   }
   const form = await request.formData().catch(() => null);
   const cartaoId = form?.get('cartao');
+  const parcelaId = form?.get('parcela');
+  if (parcelaId != null && !idQuadro(parcelaId)) return erro('Parcela indisponível.', 400);
   const arquivo = form?.get('arquivo');
   if (!idQuadro(cartaoId) || !(arquivo instanceof File) || !arquivo.size || arquivo.size > LIMITE_ANEXO_QUADRO) {
     return erro('Selecione um arquivo válido de até 10 MB.', 400);
@@ -39,6 +42,7 @@ export async function POST(request: Request) {
   const cartao = await prisma.quadroCartao.findFirst({ where: { id: cartaoId, arquivadoEm: null }, select: { id: true, origemTrello: true } });
   if (!cartao) return erro('Cartão indisponível para anexos.', 404);
   if (cartao.origemTrello && quadroTrelloAtivo()) {
+    if (parcelaId) return erro('Comprovantes estão disponíveis no quadro interno.', 400);
     try {
       const anexo = await anexarAoCartaoTrello(cartao.origemTrello, arquivo);
       return Response.json({ id: anexo.id }, { status: 201, headers: privado });
@@ -56,10 +60,15 @@ export async function POST(request: Request) {
     await mkdir(pasta, { recursive: true, mode: 0o700 });
     const fluxo = Readable.fromWeb(arquivo.stream() as NodeReadableStream<Uint8Array>);
     await pipeline(fluxo, createWriteStream(caminho, { flags: 'wx', mode: 0o600 }));
-    await prisma.$transaction([
-      prisma.quadroAnexo.create({ data: { id, cartaoId, nome, mime, bytes: arquivo.size, arquivoLocal: true } }),
-      prisma.quadroComentario.create({ data: { cartaoId, ...dadosAtividadeQuadro(usuario, `Anexou “${nome}”.`) } }),
-    ]);
+    await prisma.$transaction(async tx => {
+      if (parcelaId) {
+        await bloquearFinanceiro(tx, cartaoId);
+        await tx.quadroParcela.findFirstOrThrow({ where: { id: parcelaId, cartaoId }, select: { id: true } });
+      }
+      await tx.quadroAnexo.create({ data: { id, cartaoId, nome, mime, bytes: arquivo.size, arquivoLocal: true, parcelaId } });
+      await tx.quadroComentario.create({ data: { cartaoId, ...dadosAtividadeQuadro(usuario,
+        parcelaId ? `Anexou o comprovante “${nome}”.` : `Anexou “${nome}”.`) } });
+    });
     return Response.json({ id }, { status: 201, headers: privado });
   } catch {
     await unlink(caminho).catch(() => {});
@@ -109,15 +118,18 @@ export async function DELETE(request: Request) {
   try {
     const anexo = await prisma.$transaction(async tx => {
       const registro = await tx.quadroAnexo.findFirst({ where: { id, cartao: { arquivadoEm: null } },
-        select: { nome: true, cartaoId: true, arquivoLocal: true, cartao: { select: { origemTrello: true } } } });
+        select: { nome: true, cartaoId: true, parcelaId: true, arquivoLocal: true, cartao: { select: { origemTrello: true } } } });
       if (!registro || (quadroTrelloAtivo() && registro.cartao.origemTrello)) return null;
-      const exclusao = await tx.quadroAnexo.deleteMany({ where: { id, cartao: { arquivadoEm: null } } });
+      if (registro.parcelaId && usuario.role !== 'ADMIN') return 'protegido';
+      const exclusao = await tx.quadroAnexo.deleteMany({ where: { id, cartao: { arquivadoEm: null },
+        ...(usuario.role === 'ADMIN' ? {} : { parcelaId: null }) } });
       if (!exclusao.count) return null;
       await tx.quadroComentario.create({ data: { cartaoId: registro.cartaoId,
         ...dadosAtividadeQuadro(usuario, `Excluiu o anexo “${registro.nome}”.`),
       } });
       return registro;
     });
+    if (anexo === 'protegido') return erro('Somente administradores podem excluir comprovantes.', 403);
     if (!anexo) return erro('Anexo indisponível para exclusão.', 404);
     const pasta = armazenamento();
     if (pasta && anexo.arquivoLocal) {

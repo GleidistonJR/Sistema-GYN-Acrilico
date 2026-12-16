@@ -14,9 +14,10 @@ import { request } from 'node:http';
 const chave = process.env.BLING_CHAVE_LOCAL;
 if (!chave) throw new Error('Chave da integração indisponível.');
 const token = createHmac('sha256', chave).update('gyn:sincronizar-pedidos').digest('hex');
-const historico = process.argv[2] === '--historico' ? '?historico=1' : '';
+const consulta = process.argv[2] === '--historico' ? '?historico=1'
+  : process.argv[2] === '--financeiro' ? '?financeiro=1' : '';
 const resposta = await new Promise((resolve, reject) => {
-  const chamada = request('http://127.0.0.1:3000/api/integracoes/pedidos/sincronizar' + historico, {
+  const chamada = request('http://127.0.0.1:3000/api/integracoes/pedidos/sincronizar' + consulta, {
     method: 'POST', headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(30 * 60_000),
   }, resolve);
   chamada.on('error', reject);

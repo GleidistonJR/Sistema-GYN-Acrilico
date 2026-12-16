@@ -4,8 +4,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Pencil, Search, Tag } from 'lucide-react';
 import { corEtiquetaQuadro, corHexEtiquetaQuadro, coresEtiquetasQuadro } from '@/lib/quadro';
 import { FormularioQuadro, SalvarQuadro } from './FormularioQuadro';
+import { tipoEtiquetaFinanceira } from '@/lib/etiquetasFinanceiras';
 
-type Etiqueta = { id: string; nome: string; cor: string };
+type Etiqueta = { id: string; chave: string; nome: string; cor: string };
 const campo = 'min-w-0 rounded-lg border border-line bg-surface-soft px-2.5 py-2 text-sm';
 const normalizar = (valor: string) => valor.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR').trim();
 
@@ -23,23 +24,26 @@ function CorHexadecimal({ inicial }: { inicial?: string }) {
   </div>;
 }
 
-function EdicaoEtiqueta({ cartao, etiqueta, fechar }: { cartao: string; etiqueta: Etiqueta; fechar: () => void }) {
+function EdicaoEtiqueta({ cartao, etiqueta, fechar, nomeProtegido }: {
+  cartao: string; etiqueta: Etiqueta; fechar: () => void; nomeProtegido: boolean;
+}) {
   const [nome, setNome] = useState(etiqueta.nome);
   return <FormularioQuadro operacao="editarEtiqueta" cartao={cartao} aoSalvar={fechar}
     className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-2">
     <input type="hidden" name="etiqueta" value={etiqueta.id} />
     <input type="hidden" name="nomeAnterior" value={etiqueta.nome} />
     <input type="hidden" name="corAnterior" value={etiqueta.cor} />
-    <input autoFocus name="nome" aria-label="Nome da etiqueta" value={nome} onChange={evento => setNome(evento.currentTarget.value)}
+    <input autoFocus={!nomeProtegido} readOnly={nomeProtegido} name="nome" aria-label="Nome da etiqueta" value={nome} onChange={evento => setNome(evento.currentTarget.value)}
       required maxLength={80} className={`${campo} flex-[1_1_9rem]`} />
     <CorHexadecimal inicial={etiqueta.cor} />
     <SalvarQuadro>Salvar etiqueta</SalvarQuadro>
     <button type="button" onClick={fechar} className="rounded-lg px-2 py-2 text-sm text-muted hover:bg-surface-muted">Cancelar</button>
+    {nomeProtegido && <p className="w-full text-xs text-muted">Apenas administradores podem alterar o nome.</p>}
   </FormularioQuadro>;
 }
 
-export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arquivado, podeEditar }: {
-  cartao: string; selecionadas: Etiqueta[]; disponiveis: Etiqueta[]; arquivado: boolean; podeEditar: boolean;
+export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arquivado, podeEditar, administrador }: {
+  cartao: string; selecionadas: Etiqueta[]; disponiveis: Etiqueta[]; arquivado: boolean; podeEditar: boolean; administrador: boolean;
 }) {
   const [busca, setBusca] = useState('');
   const [aberta, setAberta] = useState(false);
@@ -80,7 +84,8 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
     <h2 className="flex items-center gap-2 font-bold"><Tag size={17} aria-hidden="true" /> Etiquetas</h2>
     <div className="flex flex-wrap gap-2">{selecionadas.map(etiqueta => opcao(etiqueta, true))}</div>
     {!selecionadas.length && <p className="text-sm text-muted">Nenhuma etiqueta selecionada.</p>}
-    {editando && !arquivado && podeEditar && <EdicaoEtiqueta key={editando.id} cartao={cartao} etiqueta={editando} fechar={() => setEditando(null)} />}
+    {editando && !arquivado && podeEditar && <EdicaoEtiqueta key={editando.id} cartao={cartao} etiqueta={editando}
+      nomeProtegido={!administrador && Boolean(tipoEtiquetaFinanceira(editando))} fechar={() => setEditando(null)} />}
     {!arquivado && <div ref={areaBusca} className="rounded-lg border border-line"
       onBlur={evento => { if (evento.relatedTarget && !evento.currentTarget.contains(evento.relatedTarget)) setAberta(false); }}
       onKeyDown={evento => {

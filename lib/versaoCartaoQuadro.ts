@@ -6,6 +6,8 @@ export async function versaoCartaoQuadro(id: string) {
   const [registro] = await prisma.$queryRaw<{ versao: string }[]>`
     SELECT md5(jsonb_build_array(
       q.xmin::text, coluna.nome,
+      (SELECT jsonb_agg(jsonb_build_array(p.id, p.xmin::text) ORDER BY p.ordem)
+        FROM "QuadroParcela" p WHERE p."cartaoId" = q.id),
       (SELECT jsonb_agg(jsonb_build_array(c.id, c.xmin::text) ORDER BY c.id)
         FROM "QuadroComentario" c WHERE c."cartaoId" = q.id),
       (SELECT jsonb_agg(jsonb_build_array(c.id, c.xmin::text) ORDER BY c.id)

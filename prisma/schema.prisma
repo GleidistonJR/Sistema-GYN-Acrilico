@@ -36,6 +36,8 @@ model QuadroCartao {
   checklist   QuadroChecklist[]
   espelhos    QuadroEspelho[]
   anexos      QuadroAnexo[]
+  parcelas    QuadroParcela[]
+  financeiroConsultadoEm DateTime?
   etiquetas   QuadroEtiqueta[]
 
   @@index([colunaId, arquivadoEm, criadoEm])
@@ -94,6 +96,21 @@ model QuadroChecklist {
   @@index([cartaoId, criadoEm])
 }
 
+model QuadroParcela {
+  id String @id @default(uuid()) @db.Uuid
+  cartaoId String @db.Uuid
+  ordem Int
+  vencimento String @db.VarChar(10)
+  centavos Int
+  formaBling String?
+  baixa String?
+  pagoEm DateTime?
+  cartao QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
+  comprovantes QuadroAnexo[]
+
+  @@unique([cartaoId, ordem])
+}
+
 model QuadroAnexo {
   id       String      @id @default(uuid()) @db.Uuid
   cartaoId String      @db.Uuid
@@ -106,9 +123,12 @@ model QuadroAnexo {
   urlExterna   String?
   arquivoOrigem String?
   erroImportacao Int?
+  parcelaId String? @db.Uuid
+  parcela QuadroParcela? @relation(fields: [parcelaId], references: [id], onDelete: Restrict)
   cartao   QuadroCartao @relation(fields: [cartaoId], references: [id], onDelete: Cascade)
 
   @@index([cartaoId, criadoEm])
+  @@index([parcelaId])
 }
 
 datasource db {

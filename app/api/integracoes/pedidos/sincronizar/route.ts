@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { sincronizarPedidosBling } from '@/lib/integracoes/sincronizarPedidos';
+import { importarLoteFinanceiroQuadro } from '@/lib/integracoes/financeiroQuadro';
 import { atualizarQuadroDoMes, importarHistoricoQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 
 const headers = { 'Cache-Control': 'no-store' };
@@ -34,8 +35,15 @@ export async function POST(request: Request) {
         return Response.json({ erro: 'O Trello não confirmou a atualização do quadro.' }, { status: 502, headers });
       }
     }
+    if (consulta.has('financeiro')) {
+      return Response.json({ financeiro: await importarLoteFinanceiroQuadro() }, { headers });
+    }
     const bling = await sincronizarPedidosBling(consulta.has('historico'));
-    return Response.json({ bling }, { headers });
+    const financeiro = await importarLoteFinanceiroQuadro().catch(erro => {
+      console.error('Falha na importação financeira do quadro.', erro instanceof Error ? erro.message : '');
+      return null;
+    });
+    return Response.json({ bling, financeiro }, { headers });
   } catch (erro) {
     console.error('Falha na sincronização de pedidos.', erro instanceof Error ? erro.message : '');
     return Response.json({ erro: 'A sincronização não foi concluída.' }, { status: 502, headers });

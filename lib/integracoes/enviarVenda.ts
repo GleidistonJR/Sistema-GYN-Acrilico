@@ -129,6 +129,12 @@ export async function enviarVenda(venda: DadosVenda, usuarioId: string, nomeVend
           data: [...ids].map(clienteId => ({ cartao: chave, clienteId })), skipDuplicates: true,
         });
       }
+      await tx.quadroParcela.createMany({
+        data: venda.parcelas.map((parcela, ordem) => ({
+          cartaoId: cartao.id, ordem, vencimento: parcela.vencimento, centavos: parcela.centavos, formaBling: String(parcela.forma),
+        })),
+        skipDuplicates: true,
+      });
       await tx.envioVenda.update({ where: { id: venda.id }, data: { etapa: 'CONCLUIDO', quadroCartaoId: cartao.id, carga: null } });
       return cartao.id;
     });
