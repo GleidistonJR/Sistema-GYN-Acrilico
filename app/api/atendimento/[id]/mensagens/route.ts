@@ -90,7 +90,7 @@ export async function POST(request: Request, { params }: Contexto) {
     if (estado?.status !== 'conectado' || !estado.numero) return json({ erro: 'O WhatsApp está desconectado. Conecte o aparelho antes de enviar.' }, 409);
     const original = responderId ? await prisma.mensagemWhatsApp.findFirst({ where: { id: responderId, clienteId: id, conta: estado.numero, externaId: { not: null }, status: { not: 'APAGADA' } }, select: { externaId: true, texto: true, tipo: true, direcao: true } }) : null;
     if (responderId && !original) return json({ erro: 'A mensagem citada não está disponível nesta conversa ou ainda não foi enviada.' }, 400);
-    const mensagem = await prisma.$transaction(async tx => {
+    const { mensagem, atribuido } = await prisma.$transaction(async tx => {
       const allowed = await tx.cliente.updateMany({
         where: { id, conversaExcluidaEm: acesso.cliente.conversaExcluidaEm },
         data: { ultimaMensagemEm: new Date() },
@@ -103,9 +103,16 @@ export async function POST(request: Request, { params }: Contexto) {
         ...(midia ? { midia: { create: midia } } : {}),
       }, select: selecao });
       if (transferencia) await tx.$executeRaw`INSERT INTO "ArquivoWhatsApp" ("mensagemId", chave, tamanho) VALUES (${criada.id}, ${transferencia.chave}, ${transferencia.tamanho})`;
-      return criada;
+      const { count } = await tx.cliente.updateMany({
+        where: { id, responsavelId: null },
+        data: { responsavelId: acesso.usuario.id },
+      });
+      if (count) await tx.atribuicaoCliente.create({
+        data: { clienteId: id, atorId: acesso.usuario.id, anteriorId: null, novoId: acesso.usuario.id },
+      });
+      return { mensagem: criada, atribuido: count === 1 };
     }, { timeout: 15000 });
-    return json({ id: mensagem.id, status: mensagem.status, mensagem }, 202);
+    return json({ id: mensagem.id, status: mensagem.status, mensagem, atribuido }, 202);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return json({ erro: 'Esta solicitação já foi registrada. Atualize o histórico antes de tentar novamente.' }, 409);
     if (error instanceof Prisma.PrismaClientKnownRequestError || error instanceof Prisma.PrismaClientInitializationError) return json({ erro: 'Não foi possível salvar a mensagem. Tente novamente.' }, 503);

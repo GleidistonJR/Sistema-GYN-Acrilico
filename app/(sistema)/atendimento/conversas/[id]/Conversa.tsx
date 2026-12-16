@@ -339,6 +339,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
       const resposta = await fetch(`${base}/mensagens`, { method: 'POST', body: form });
       const dados = await resposta.json();
       if (!resposta.ok) throw new Error(dados.erro || 'Falha ao enviar.');
+      if (dados.atribuido || !cliente.responsavelId) window.dispatchEvent(new Event('atendimento:atualizar'));
       anexoEnviado.current = null;
       setTexto(''); setArquivo(null); setVoz(false); setResponder(null); pedido.current = null;
       if (upload.current) upload.current.value = '';
