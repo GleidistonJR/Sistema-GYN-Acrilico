@@ -120,16 +120,14 @@ export async function DELETE(request: Request) {
       const registro = await tx.quadroAnexo.findFirst({ where: { id, cartao: { arquivadoEm: null } },
         select: { nome: true, cartaoId: true, parcelaId: true, arquivoLocal: true, cartao: { select: { origemTrello: true } } } });
       if (!registro || (quadroTrelloAtivo() && registro.cartao.origemTrello)) return null;
-      if (registro.parcelaId && usuario.role !== 'ADMIN') return 'protegido';
-      const exclusao = await tx.quadroAnexo.deleteMany({ where: { id, cartao: { arquivadoEm: null },
-        ...(usuario.role === 'ADMIN' ? {} : { parcelaId: null }) } });
+      if (registro.parcelaId) await bloquearFinanceiro(tx, registro.cartaoId);
+      const exclusao = await tx.quadroAnexo.deleteMany({ where: { id, cartao: { arquivadoEm: null } } });
       if (!exclusao.count) return null;
       await tx.quadroComentario.create({ data: { cartaoId: registro.cartaoId,
         ...dadosAtividadeQuadro(usuario, `Excluiu o anexo “${registro.nome}”.`),
       } });
       return registro;
     });
-    if (anexo === 'protegido') return erro('Somente administradores podem excluir comprovantes.', 403);
     if (!anexo) return erro('Anexo indisponível para exclusão.', 404);
     const pasta = armazenamento();
     if (pasta && anexo.arquivoLocal) {

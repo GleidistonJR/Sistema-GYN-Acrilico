@@ -8,8 +8,9 @@ import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
 import { idQuadro } from '@/lib/quadro';
 import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
-import { ErroPlataforma, tokenBling } from '@/lib/integracoes/bling';
-import { estornarRecebimentoBling, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, sincronizarPlanoDoBling, substituirPlanoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
+import { ErroPlataforma, formasPagamento, tokenBling } from '@/lib/integracoes/bling';
+import { conferirDestinoFormas } from '@/lib/integracoes/lancarContasVenda';
+import { estornarRecebimentoBling, PlanoBlingIncompleto, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, sincronizarBaixaBling, sincronizarPlanoDoBling, substituirPlanoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const prazoValido = (data: string) => /^\d{4}-\d{2}-\d{2}$/.test(data) && data >= '0001-01-01'
@@ -26,6 +27,7 @@ export async function reparcelarNoBling(id: string, form: FormData) {
   const valores = form.getAll('valor');
   const vencimentos = form.getAll('vencimento');
   const formas = form.getAll('forma');
+  const inicial = form.get('inicial') === '1';
   if (!valores.length || valores.length > 50 || valores.length !== vencimentos.length || valores.length !== formas.length) {
     return { erro: 'Informe de 1 a 50 parcelas completas.' };
   }
@@ -44,10 +46,10 @@ export async function reparcelarNoBling(id: string, form: FormData) {
       if (atuais.some(p => p.baixa || p.contaReceberBling || p._count.comprovantes)) {
         return 'O reajuste exige parcelas em aberto e sem comprovantes vinculados.';
       }
-      if (plano.some(p => !atuais.some(a => a.formaBling === p.formaBling))) return 'Selecione uma forma de pagamento já usada neste pedido.';
-      await substituirPlanoBling(tx, token, id, atuais, plano);
-      await tx.quadroParcela.deleteMany({ where: { cartaoId: id } });
-      await tx.quadroParcela.createMany({ data: plano.map((p, ordem) => ({ ...p, ordem, cartaoId: id })) });
+      if (!inicial && plano.some(p => !atuais.some(a => a.formaBling === p.formaBling))) return 'Selecione uma forma de pagamento já usada neste pedido.';
+      await conferirDestinoFormas(token, plano.map(p => Number(p.formaBling)));
+      await substituirPlanoBling(tx, token, id, atuais, plano, inicial);
+      await sincronizarPlanoDoBling(tx, token, id, usuario.id);
       await tx.quadroCartao.update({ where: { id }, data: { parcelasEditadas: true } });
       await aplicarEtiquetasDePagamento(tx, id);
       await tx.quadroComentario.create({ data: { cartaoId: id,
@@ -83,16 +85,26 @@ export async function sincronizarPedidoQuadro(id: string) {
     const token = await tokenBling();
     const resultado = await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
-      const dados = await sincronizarPlanoDoBling(tx, token, id);
+      const dados = await sincronizarPlanoDoBling(tx, token, id, usuario.id);
       await aplicarEtiquetasDePagamento(tx, id);
       await tx.quadroComentario.create({ data: { cartaoId: id,
         ...dadosAtividadeQuadro(usuario, `Sincronizou o pedido do Bling. Parcelas: ${dados.parcelas}. Pagamentos confirmados: ${dados.confirmadas}.`) } });
       return dados;
     }, { timeout: 55_000 });
     revalidatePath('/quadro');
+    revalidatePath('/atendimento');
     revalidatePath(`/quadro/cartao/${id}`);
-    return { mensagem: `${resultado.parcelas} parcela(s) sincronizada(s). ${resultado.confirmadas} pagamento(s) confirmado(s) no Bling.` };
+    return { mensagem: `${resultado.parcelas} parcela(s) sincronizada(s). ${resultado.confirmadas} pagamento(s) confirmado(s) no Bling.${resultado.lancadasAgora ? ' Contas a receber lançadas.' : ''}` };
   } catch (erro) {
+    if (erro instanceof PlanoBlingIncompleto) {
+      try {
+        const formas = await formasPagamento(await tokenBling());
+        return { ajuste: { total: erro.total, vencimento: erro.vencimento,
+          formas: formas.map(({ id, descricao }) => ({ id, descricao })) } };
+      } catch {
+        return { erro: 'O pedido precisa de parcelas, mas não foi possível consultar as formas de pagamento do Bling.' };
+      }
+    }
     if (erro instanceof RecebimentoBlingIndisponivel) return { erro: erro.message };
     if (erro instanceof ErroPlataforma && [401, 403].includes(erro.status)) {
       return { erro: 'Confira as permissões de Pedidos de Venda e Contas a Receber e reconecte o Bling.' };
