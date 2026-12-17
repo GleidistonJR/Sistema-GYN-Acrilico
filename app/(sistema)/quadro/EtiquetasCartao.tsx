@@ -61,12 +61,16 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
   }, [aberta]);
   const chaves = new Set(selecionadas.map(etiqueta => etiqueta.id));
   const resultados = disponiveis.filter(etiqueta => !chaves.has(etiqueta.id) && normalizar(etiqueta.nome).includes(normalizar(busca)));
+  function concluirSelecao() {
+    setBusca('');
+    setAberta(false);
+  }
   function opcao(etiqueta: Etiqueta, marcada: boolean) {
     const cor = corEtiquetaQuadro(etiqueta.cor);
     const protegida = !administrador && Boolean(tipoEtiquetaFinanceira(etiqueta));
     if (arquivado) return <span key={etiqueta.id} style={cor.estilo} className={`rounded-md px-2 py-1 text-sm ${cor.classe}`}>{etiqueta.nome}</span>;
     return <div key={etiqueta.id} style={cor.estilo} className={`flex min-w-0 max-w-full items-center rounded-md ${cor.classe}`}>
-    <FormularioQuadro operacao="etiqueta" cartao={cartao} className="min-w-0">
+    <FormularioQuadro operacao="etiqueta" cartao={cartao} className="min-w-0" aoSalvar={marcada ? undefined : concluirSelecao}>
       <input name="etiqueta" type="hidden" value={etiqueta.id} />
       <input name="marcada" type="hidden" value={marcada ? '0' : '1'} />
       <label title={protegida ? 'Etiqueta controlada pelo Financeiro' : undefined}
@@ -109,7 +113,7 @@ export default function EtiquetasCartao({ cartao, selecionadas, disponiveis, arq
       {aberta && <div id={idResultados} className="space-y-2 border-t border-line p-2">
         <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">{resultados.map(etiqueta => opcao(etiqueta, false))}</div>
         {!resultados.length && <p className="text-xs text-muted">Nenhuma etiqueta disponível com esse nome.</p>}
-        <FormularioQuadro operacao="criarEtiqueta" cartao={cartao} className="flex flex-wrap gap-2 border-t border-line pt-2">
+        <FormularioQuadro operacao="criarEtiqueta" cartao={cartao} aoSalvar={concluirSelecao} className="flex flex-wrap gap-2 border-t border-line pt-2">
           <input name="nome" aria-label="Nome da nova etiqueta" placeholder="Nova etiqueta" required maxLength={80} className={`${campo} flex-1`} />
           {podeEditar ? <CorHexadecimal /> : <select name="cor" aria-label="Cor da etiqueta" defaultValue="blue" className={campo}>
             {Object.entries(coresEtiquetasQuadro).map(([cor, item]) => <option key={cor} value={cor}>{item.nome}</option>)}
