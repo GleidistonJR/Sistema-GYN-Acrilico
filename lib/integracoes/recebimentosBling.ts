@@ -344,7 +344,8 @@ async function baixarContaIntegral(token: string, cartaoId: string, conta: Conta
   }
 }
 
-export async function contaUnicaParcelamentoInterno(tx: Prisma.TransactionClient, token: string, cartaoId: string, total: number, vinculo: string | null) {
+export async function contaUnicaParcelamentoInterno(tx: Prisma.TransactionClient, token: string, cartaoId: string, total: number,
+  vinculo: string | null, exigirEmAberto = !vinculo) {
   const pedido = await localizarPedido(tx, token, cartaoId);
   const parcela = pedido.parcelas?.[0];
   if (pedido.situacao?.valor === 2 || pedido.parcelas?.length !== 1 || !parcela || !idValido(parcela.formaPagamento?.id)
@@ -360,7 +361,7 @@ export async function contaUnicaParcelamentoInterno(tx: Prisma.TransactionClient
   if (await tx.quadroParcela.findFirst({ where: { contaReceberBling: dados.idConta }, select: { id: true } })) {
     throw new RecebimentoBlingIndisponivel('Esta conta já tem um vínculo de pagamento no quadro.');
   }
-  if (!vinculo && (dados.conta.situacao !== 1 || cents(dados.conta.saldo) !== total || dados.conta.borderos?.length !== 0)) {
+  if (exigirEmAberto && (dados.conta.situacao !== 1 || cents(dados.conta.saldo) !== total || dados.conta.borderos?.length !== 0)) {
     throw new RecebimentoBlingIndisponivel('A conta única do Bling precisa estar integralmente em aberto para ativar o ajuste interno.');
   }
   return dados;
@@ -368,7 +369,7 @@ export async function contaUnicaParcelamentoInterno(tx: Prisma.TransactionClient
 
 export async function quitarParcelamentoInterno(tx: Prisma.TransactionClient, token: string, cartaoId: string, vinculo: string) {
   const parcelas = await tx.quadroParcela.findMany({ where: { cartaoId }, select: { centavos: true, baixa: true, pagoEm: true } });
-  if (parcelas.length !== 2 || parcelas.some(p => !p.baixa || !p.pagoEm)) return false;
+  if (parcelas.length < 2 || parcelas.some(p => !p.baixa || !p.pagoEm)) return false;
   const total = parcelas.reduce((soma, p) => soma + p.centavos, 0);
   const { conta, rota } = await contaUnicaParcelamentoInterno(tx, token, cartaoId, total, vinculo);
   const ultimoPagamento = Math.max(...parcelas.map(p => p.pagoEm!.getTime()));

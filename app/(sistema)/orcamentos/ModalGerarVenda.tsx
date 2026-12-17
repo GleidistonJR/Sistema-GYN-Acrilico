@@ -37,7 +37,7 @@ export function distribuirParcelas(parcelas: Parcela[], total: number, editada?:
   }));
 }
 
-function vencimentoEmDias(dias: string, dataBase: string) {
+export function vencimentoEmDias(dias: string, dataBase: string) {
   const prazo = Number(dias);
   if (!dias || !Number.isSafeInteger(prazo) || prazo < 0 || prazo > (dataUtc('9999-12-31') - dataUtc(dataBase)) / milissegundosPorDia) return '';
   return new Date(dataUtc(dataBase) + prazo * milissegundosPorDia).toISOString().slice(0, 10);

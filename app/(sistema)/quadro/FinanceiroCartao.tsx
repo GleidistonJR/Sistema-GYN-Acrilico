@@ -3,10 +3,11 @@
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Banknote, Check, Clock3, CloudUpload, Paperclip, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, criarParcelamentoInterno, editarParcelasQuadro, sincronizarPedidoQuadro } from './acoesFinanceiro';
+import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, editarParcelasQuadro, sincronizarPedidoQuadro } from './acoesFinanceiro';
 import AnexosCartao from './AnexosCartao';
 import EditorPedidoQuadroModal from './EditorPedidoQuadroModal';
 import EnviarAnexo from './EnviarAnexo';
+import ParcelamentoInternoModal from './ParcelamentoInternoModal';
 import { SalvarQuadro } from './FormularioQuadro';
 
 type Parcela = { id: string; vencimento: string; centavos: number; baixa: string | null; pagoEm: Date | null;
@@ -112,27 +113,6 @@ function CamposParcela({ parcela }: { parcela?: Parcela }) {
   </>;
 }
 
-function ParcelamentoInterno({ cartao, vencimento, fechar }: { cartao: string; vencimento?: string; fechar: () => void }) {
-  const [estado, salvar] = useActionState(async (_: { erro: string }, form: FormData) => {
-    const resultado = await criarParcelamentoInterno(cartao, form);
-    if (!resultado.erro) fechar();
-    return resultado;
-  }, { erro: '' });
-  const campo = 'w-full min-w-0 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm';
-  return <form action={salvar} className="space-y-2 rounded-lg border border-line p-3">
-    <p className="text-sm text-muted">Informe a entrada e o restante. As duas parcelas precisam somar o valor da conta única do Bling. Depois de salvar, anexe um comprovante para dar baixa em cada parcela.</p>
-    <div className="grid grid-cols-2 gap-2">
-      <label className="text-xs">Entrada (R$)<input required name="entrada" inputMode="decimal" className={campo} /></label>
-      <label className="text-xs">Vencimento da entrada<input required name="entradaData" type="date" defaultValue={vencimento} className={campo} /></label>
-      <label className="text-xs">Restante (R$)<input required name="saldo" inputMode="decimal" className={campo} /></label>
-      <label className="text-xs">Vencimento do restante<input required name="saldoData" type="date" className={campo} /></label>
-    </div>
-    <SalvarQuadro>Salvar parcelas internas</SalvarQuadro>
-    <button type="button" onClick={fechar} className="px-2 py-1 text-sm text-muted">Cancelar</button>
-    {estado.erro && <p role="alert" className="text-sm text-danger-ink">{estado.erro}</p>}
-  </form>;
-}
-
 export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling, integrarRecebimentos,
   parcelamentoInterno, quitacaoInternaSincronizada }: {
   cartao: string; parcelas: Parcela[]; anexos: Anexo[]; somenteLeitura: boolean; administrador: boolean; numeroBling: string | null;
@@ -166,11 +146,11 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
     {parcelamentoInterno && <p role="status" className="text-sm text-muted">
       {quitacaoInternaSincronizada ? 'Controle interno · quitação integral confirmada no Bling.'
         : pago === total ? 'Controle interno · baixa integral no Bling pendente.'
-          : 'Controle interno · o Bling recebe a baixa só após a quitação das duas parcelas.'}
+          : 'Controle interno · o Bling recebe a baixa só após a quitação de todas as parcelas.'}
     </p>}
-    {!somenteLeitura && planoIntegrado && !parcelamentoInterno && !ajusteInterno && <button type="button"
+    {!somenteLeitura && planoIntegrado && (!parcelamentoInterno || pago === 0) && !ajusteInterno && <button type="button"
       onClick={() => setAjusteInterno(true)} className="text-sm font-semibold text-info-ink hover:underline">Ajustar parcelas só no cartão</button>}
-    {ajusteInterno && !parcelamentoInterno && <ParcelamentoInterno cartao={cartao} vencimento={parcelas[0]?.vencimento} fechar={() => setAjusteInterno(false)} />}
+    {ajusteInterno && <ParcelamentoInternoModal cartao={cartao} anteriores={parcelamentoInterno ? parcelas : []} fechar={() => setAjusteInterno(false)} />}
     {!somenteLeitura && editorBlingAberto && <EditorPedidoQuadroModal cartao={cartao} fechar={() => setEditorBlingAberto(false)} />}
     {!somenteLeitura && editando === 'nova' && <Formulario cartao={cartao} operacao="adicionar" edicao aoSalvar={() => setEditando(null)}>
       <CamposParcela />
@@ -194,7 +174,7 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
           return <li key={parcela.id} className="space-y-1 py-2">
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
               <div className="min-w-0">
-                <p className="font-semibold">{parcelamentoInterno ? (indice === 0 ? 'Entrada' : 'Restante') : `Parcela ${indice + 1}`} · {moeda.format(parcela.centavos / 100)}</p>
+                <p className="font-semibold">{parcelamentoInterno && indice === 0 ? 'Entrada' : `Parcela ${indice + 1}`} · {moeda.format(parcela.centavos / 100)}</p>
                 <p className="text-xs text-muted">Vence em <time dateTime={parcela.vencimento}>{parcela.vencimento.split('-').reverse().join('/')}</time></p>
               </div>
               <div className="ml-auto flex min-w-0 items-center">
