@@ -32,6 +32,10 @@ export function colunaDeConclusaoQuadro(nome: string) {
   return colunaConcluidoQuadro(nome) || /^entregues?(?![\p{L}\p{N}])/iu.test(nome.trim());
 }
 
+export function manterColunaAoConcluirQuadro(nome: string) {
+  return colunaDeConclusaoQuadro(nome) || /^informado\s+ao\s+cliente(?![\p{L}\p{N}])/iu.test(nome.trim());
+}
+
 export function situacaoDataEntregaQuadro(entrega: Date, hoje: string) {
   const dia = dataEntregaQuadro.format(entrega);
   return dia === hoje ? 'hoje' : dia < hoje ? 'atrasada' : 'programada';

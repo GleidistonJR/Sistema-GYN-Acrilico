@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
-import { colunaConcluidoQuadro, colunaDeConclusaoQuadro, corHexEtiquetaQuadro, coresEtiquetasQuadro, idQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { colunaConcluidoQuadro, colunaDeConclusaoQuadro, corHexEtiquetaQuadro, coresEtiquetasQuadro, idQuadro, manterColunaAoConcluirQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCartaoNoQuadroTrello, listarMembrosQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro } from '@/lib/vendedoresQuadro';
 import { chaveCartaoLocal } from '@/lib/chaveCartao';
@@ -314,15 +314,14 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
           case 'conclusao': {
             const valor = form.get('concluido');
             if (valor !== '0' && valor !== '1') throw new Error('Confira a situação do cartão.');
-            if (valor === '1') {
+            if (valor === '1' && !manterColunaAoConcluirQuadro(nomeColunaOriginal)) {
               const colunas = await tx.quadroColuna.findMany({
                 where: { arquivada: false }, select: { id: true, nome: true },
                 orderBy: [{ posicao: 'asc' }, { id: 'asc' }],
               });
-              const concluidas = colunas.filter(coluna => colunaConcluidoQuadro(coluna.nome));
-              const destino = concluidas.find(coluna => coluna.id === cartao.colunaId) ?? concluidas[0];
+              const destino = colunas.find(coluna => colunaConcluidoQuadro(coluna.nome));
               if (!destino) throw new Error('A coluna Concluído está indisponível.');
-              if (destino.id !== cartao.colunaId) await moverOriginal(destino);
+              await moverOriginal(destino);
             }
             await marcarConclusao(valor === '1');
             break;
