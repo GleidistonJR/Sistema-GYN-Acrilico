@@ -28,6 +28,7 @@ model QuadroCartao {
   responsavelVendaDefinido Boolean @default(false)
   detalhesImportadosEm DateTime?
   entregaEm   DateTime?
+  entrouEmEntregueEm DateTime?
   concluido   Boolean            @default(false)
   arquivadoEm DateTime?
   excluidoEm  DateTime?
