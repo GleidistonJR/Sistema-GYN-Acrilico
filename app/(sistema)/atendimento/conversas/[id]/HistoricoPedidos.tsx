@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Columns3, ExternalLink, Plus, Tag, Trash2, X } from 'lucide-react';
 import { corEtiquetaQuadro } from '@/lib/quadro';
-import { excluirCartaoQuadro } from '../../../quadro/actions';
+import { ConfirmarExclusao } from '../../../quadro/ExcluirCartao';
 import EditorCartaoTrello from './EditorCartaoTrello';
 import CartaoQuadroModal from './CartaoQuadroModal';
 
@@ -136,7 +136,7 @@ export default function HistoricoPedidos({ cliente, administrador, fechar }: {
       </div>}
     </div>
   </dialog>
-  {pedidoParaExcluir && <ConfirmarExclusao pedido={pedidoParaExcluir} fechar={() => setPedidoParaExcluir(null)}
+  {pedidoParaExcluir?.quadroCartaoId && <ConfirmarExclusao id={pedidoParaExcluir.quadroCartaoId} titulo={pedidoParaExcluir.titulo} fechar={() => setPedidoParaExcluir(null)}
     aoExcluir={() => concluirExclusao(pedidoParaExcluir)} />}
   {cartaoEditando && (atual?.editorQuadro
     ? <CartaoQuadroModal {...(atual.quadroLocal ? { cartao: cartaoEditando } : { codigo: cartaoEditando })}
@@ -144,61 +144,6 @@ export default function HistoricoPedidos({ cliente, administrador, fechar }: {
     : <EditorCartaoTrello rota={`/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos/${encodeURIComponent(cartaoEditando)}`}
       fechar={() => setCartaoEditando(null)} atualizar={() => setAtualizacao(n => n + 1)} />)}
   </>;
-}
-
-function ConfirmarExclusao({ pedido, fechar, aoExcluir }: { pedido: Pedido; fechar: () => void; aoExcluir: () => void }) {
-  const modal = useRef<HTMLDialogElement>(null);
-  const emCurso = useRef(false);
-  const [ocupado, setOcupado] = useState(false);
-  const [erro, setErro] = useState('');
-  useEffect(() => {
-    const dialogo = modal.current;
-    dialogo?.showModal();
-    return () => dialogo?.close();
-  }, []);
-
-  async function confirmar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    if (emCurso.current || !pedido.quadroCartaoId) return;
-    const formulario = evento.currentTarget;
-    const senha = new FormData(formulario).get('senha');
-    formulario.reset();
-    if (typeof senha !== 'string' || !senha) return;
-    emCurso.current = true;
-    setOcupado(true);
-    setErro('');
-    try {
-      const resposta = await excluirCartaoQuadro(pedido.quadroCartaoId, senha);
-      if (resposta.erro) { setErro(resposta.erro); return; }
-      aoExcluir();
-    } catch {
-      setErro('Não foi possível confirmar a exclusão.');
-    } finally {
-      emCurso.current = false;
-      setOcupado(false);
-    }
-  }
-
-  return <dialog ref={modal} aria-labelledby="titulo-excluir-cartao"
-    onCancel={evento => { evento.preventDefault(); if (!emCurso.current) fechar(); }}
-    className="m-auto w-[calc(100%-1.5rem)] max-w-sm rounded-xl border border-line bg-surface p-5 text-foreground shadow-xl backdrop:bg-black/60">
-    <form onSubmit={confirmar} className="space-y-3">
-      <h2 id="titulo-excluir-cartao" className="font-bold">Confirmar exclusão</h2>
-      <p className="wrap-anywhere text-sm text-muted">O cartão <strong>{pedido.titulo}</strong> será removido do quadro e do histórico dos contatos vinculados.</p>
-      <label className="grid gap-1 text-sm">
-        Sua senha
-        <input autoFocus name="senha" type="password" autoComplete="current-password" required maxLength={256} disabled={ocupado}
-          className="rounded-lg border border-line bg-surface-soft px-3 py-2" />
-      </label>
-      {erro && <p role="alert" className="text-sm text-danger-ink">{erro}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" onClick={fechar} disabled={ocupado} className={acaoPedido}>Cancelar</button>
-        <button type="submit" disabled={ocupado} className={`${acaoPedido} bg-danger-soft text-danger-ink`}>
-          {ocupado ? 'Confirmando…' : 'Excluir cartão'}
-        </button>
-      </div>
-    </form>
-  </dialog>;
 }
 
 function AdicionarPedido({ clienteId, aoVincular }: { clienteId: string; aoVincular: () => void }) {

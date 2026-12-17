@@ -23,6 +23,7 @@ export default function CartaoQuadroModal({ codigo, cartao, fechar }: ({ codigo:
   useEffect(() => {
     function receber(evento: MessageEvent) {
       if (evento.origin !== window.location.origin || evento.source !== quadro.current?.contentWindow) return;
+      if (evento.data?.tipo === 'gyn:cartao-excluido') { fechar(); return; }
       if (evento.data?.tipo === 'gyn:editor-cartao-pronto') pronto.current = true;
       if (evento.data?.tipo !== 'gyn:cartao-pode-fechar' || !esperando.current) return;
       esperando.current = false;

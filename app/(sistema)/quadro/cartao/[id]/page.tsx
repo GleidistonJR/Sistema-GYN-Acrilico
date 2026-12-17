@@ -23,6 +23,7 @@ import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
 import { quadroLocalAtivo } from '@/lib/modoQuadro';
 import { versaoCartaoQuadro } from '@/lib/versaoCartaoQuadro';
 import AtualizarCartaoAberto from '../../AtualizarCartaoAberto';
+import ExcluirCartao from '../../ExcluirCartao';
 import { ArquivarCartao, DescricaoCartao, EdicaoTextoCartao, TituloCartao, VoltarAoQuadro } from '../../EdicaoTextoCartao';
 
 const campo = 'w-full min-w-0 rounded-lg border border-line bg-surface-soft px-3 py-2 text-sm text-foreground';
@@ -104,6 +105,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
         {!falhaTrello && <FormularioQuadro operacao={arquivado ? 'reabrir' : 'arquivar'} cartao={id}>
           <ArquivarCartao arquivado={arquivado} />
         </FormularioQuadro>}
+        {usuario.role === 'ADMIN' && <ExcluirCartao id={id} titulo={cartao.titulo} incorporado={incorporado} />}
       </div>
     </header>
 
