@@ -30,6 +30,7 @@ model QuadroCartao {
   entregaEm   DateTime?
   concluido   Boolean            @default(false)
   arquivadoEm DateTime?
+  excluidoEm  DateTime?
   origemTrello String?           @unique @db.VarChar(24)
   atalhoTrello String?           @db.VarChar(24)
   coluna      QuadroColuna       @relation(fields: [colunaId], references: [id], onDelete: Restrict)
@@ -168,6 +169,7 @@ model PedidoCliente {
   titulo   String
   resumo   String?
   criadoEm DateTime
+  excluidoEm DateTime?
   vinculos PedidoClienteVinculo[]
   contatosGerenciados Boolean @default(false)
 

@@ -32,7 +32,7 @@ export async function GET(request: Request) {
   const telefoneBusca = /^[\d\s+().-]+$/.test(busca) ? busca.replace(/\D/g, '') : '';
   const numero = params.get('buscarPedido') === '1' ? numeroPedido(busca) : null;
   const pedidos = numero ? await prisma.pedidoCliente.findMany({
-    where: { numero }, select: { telefone: true, contatosGerenciados: true, vinculos: { select: { clienteId: true } } },
+    where: { numero, excluidoEm: null }, select: { telefone: true, contatosGerenciados: true, vinculos: { select: { clienteId: true } } },
   }) : [];
   const telefonesPedido = [...new Set(pedidos.flatMap(pedido => pedido.contatosGerenciados ? [] : variantesTelefone(pedido.telefone)))];
   const contatosPedido = [...new Set(pedidos.flatMap(pedido => pedido.vinculos.map(vinculo => vinculo.clienteId)))];

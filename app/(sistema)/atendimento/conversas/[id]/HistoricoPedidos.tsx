@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Columns3, ExternalLink, Plus, Tag, X } from 'lucide-react';
+import { Columns3, ExternalLink, Plus, Tag, Trash2, X } from 'lucide-react';
 import { corEtiquetaQuadro } from '@/lib/quadro';
+import { excluirCartaoQuadro } from '../../../quadro/actions';
 import EditorCartaoTrello from './EditorCartaoTrello';
 import CartaoQuadroModal from './CartaoQuadroModal';
 
@@ -15,8 +16,8 @@ type Situacao = {
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const acaoPedido = 'inline-flex items-center gap-1.5 rounded border border-current/25 px-2 py-1.5 text-xs font-semibold hover:underline disabled:opacity-50';
 
-export default function HistoricoPedidos({ cliente, fechar }: {
-  cliente: { id: string; nome: string }; fechar: () => void;
+export default function HistoricoPedidos({ cliente, administrador, fechar }: {
+  cliente: { id: string; nome: string }; administrador: boolean; fechar: () => void;
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [pagina, setPagina] = useState(0);
@@ -26,6 +27,8 @@ export default function HistoricoPedidos({ cliente, fechar }: {
   const [cartaoEditando, setCartaoEditando] = useState<string | null>(null);
   const [adicionandoPedido, setAdicionandoPedido] = useState(false);
   const [mensagem, setMensagem] = useState('');
+  const [erroExclusao, setErroExclusao] = useState('');
+  const [excluindo, setExcluindo] = useState<string | null>(null);
   const atual = resultado?.pagina === pagina ? resultado : undefined;
   const chaveSituacoes = `${pagina}:${atualizacao}`;
   const situacoesAtuais = situacoes?.chave === chaveSituacoes ? situacoes : undefined;
@@ -65,6 +68,23 @@ export default function HistoricoPedidos({ cliente, fechar }: {
     return () => controle.abort();
   }, [cliente.id, pagina, chaveSituacoes]);
 
+  async function excluir(pedido: Pedido) {
+    if (!pedido.quadroCartaoId || excluindo || !window.confirm(`Excluir o cartão “${pedido.titulo}” do quadro e do histórico de todos os contatos vinculados?`)) return;
+    setExcluindo(pedido.cartao);
+    setErroExclusao('');
+    setMensagem('');
+    try {
+      const resposta = await excluirCartaoQuadro(pedido.quadroCartaoId);
+      if (resposta.erro) throw new Error(resposta.erro);
+      setResultado(estado => estado && { ...estado, pedidos: estado.pedidos.filter(item => item.cartao !== pedido.cartao) });
+      if (atual?.pedidos.length === 1 && pagina > 0) setPagina(n => n - 1);
+      setAtualizacao(n => n + 1);
+      setMensagem('Cartão excluído do quadro e do histórico.');
+    } catch (erro) {
+      setErroExclusao(erro instanceof Error ? erro.message : 'Não foi possível excluir o cartão.');
+    } finally { setExcluindo(null); }
+  }
+
   return <><dialog ref={dialogo} aria-labelledby="titulo-historico-pedidos"
     onCancel={event => { event.preventDefault(); fechar(); }}
     className="m-auto max-h-[88dvh] w-[calc(100%-1.5rem)] max-w-xl overflow-y-auto rounded-xl border border-line bg-surface text-foreground shadow-xl backdrop:bg-black/60">
@@ -89,6 +109,7 @@ export default function HistoricoPedidos({ cliente, fechar }: {
         Nenhum pedido vinculado a este contato.
       </p>}
       {mensagem && <p role="status" className="text-sm text-success-ink">{mensagem}</p>}
+      {erroExclusao && <p role="alert" className="text-sm text-danger-ink">{erroExclusao}</p>}
       {!!atual?.pedidos.length && <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {atual.pedidos.map(pedido => {
           const somenteBling = pedido.cartao.startsWith('blingVenda');
@@ -112,6 +133,11 @@ export default function HistoricoPedidos({ cliente, fechar }: {
                   <ExternalLink size={15} aria-hidden="true" />
                 </a>}
               </>}
+            {administrador && atual.quadroLocal && pedido.quadroCartaoId && <button type="button" disabled={excluindo !== null}
+              aria-label={`Excluir cartão ${pedido.titulo}`} title="Excluir cartão" onClick={() => void excluir(pedido)}
+              className="absolute right-2 top-2 rounded-md p-2 text-danger-ink hover:bg-danger-soft disabled:opacity-50">
+              <Trash2 size={16} aria-hidden="true" />
+            </button>}
           </li>;
         })}
       </ul>}

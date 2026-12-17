@@ -45,7 +45,7 @@ function rankingCartoesQuadro(usuarioId: string, coluna?: string) {
       JOIN "QuadroColuna" original ON original.id = c."colunaId"
       JOIN "User" u ON u.id = ${usuarioId}
       CROSS JOIN LATERAL (SELECT u."quadroOrdenacaoColunas" ->> x.coluna::text AS ordem) o
-      WHERE c."arquivadoEm" IS NULL AND NOT lista.arquivada AND NOT original.arquivada ${filtroColuna}
+      WHERE c."arquivadoEm" IS NULL AND c."excluidoEm" IS NULL AND NOT lista.arquivada AND NOT original.arquivada ${filtroColuna}
     )
   `;
 }

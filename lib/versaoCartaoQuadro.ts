@@ -26,7 +26,7 @@ export async function versaoCartaoQuadro(id: string) {
     FROM "QuadroCartao" q
     JOIN "QuadroColuna" coluna ON coluna.id = q."colunaId"
     LEFT JOIN "PedidoCliente" pedido ON pedido.cartao = COALESCE(q."atalhoTrello", ${chaveCartaoLocal(id)})
-    WHERE q.id = ${id}::uuid
+    WHERE q.id = ${id}::uuid AND q."excluidoEm" IS NULL
   `;
   return registro?.versao ?? null;
 }

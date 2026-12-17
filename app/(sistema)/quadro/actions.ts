@@ -128,6 +128,30 @@ export async function alterarResponsavelQuadro(id: string, membro: string, adici
   }
 }
 
+export async function excluirCartaoQuadro(id: string): Promise<{ erro?: string }> {
+  const usuario = await exigirUsuario(['ADMIN']);
+  if (!idQuadro(id)) return { erro: 'Cartão inválido.' };
+  try {
+    await prisma.$transaction(async tx => {
+      const cartao = await tx.quadroCartao.findUnique({ where: { id },
+        select: { excluidoEm: true, arquivadoEm: true, atalhoTrello: true } });
+      if (!cartao) throw new Error('Cartão indisponível.');
+      if (cartao.excluidoEm) return;
+      const agora = new Date();
+      await tx.quadroCartao.update({ where: { id }, data: { excluidoEm: agora, arquivadoEm: cartao.arquivadoEm ?? agora } });
+      await tx.pedidoCliente.updateMany({ where: { cartao: { in: [chaveCartaoLocal(id), ...(cartao.atalhoTrello ? [cartao.atalhoTrello] : [])] } },
+        data: { excluidoEm: agora } });
+      await tx.quadroComentario.create({ data: { cartaoId: id, ...dadosAtividadeQuadro(usuario, 'Excluiu o cartão.') } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    revalidatePath('/quadro');
+    revalidatePath(`/quadro/cartao/${id}`);
+    revalidatePath('/atendimento');
+    return {};
+  } catch {
+    return { erro: 'Não foi possível excluir o cartão. Atualize e tente novamente.' };
+  }
+}
+
 export async function salvarTextoCartao(id: string, tipo: 'titulo' | 'descricao', anterior: string, rascunho: string): Promise<{ texto?: string; erro?: string }> {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
   if (!idQuadro(id) || (tipo !== 'titulo' && tipo !== 'descricao') || typeof anterior !== 'string' || typeof rascunho !== 'string') {
@@ -264,9 +288,9 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
       if (origem && operacao !== 'conclusao') await atualizarVinculado(form, id, origem, usuario.colaborador?.nome || usuario.apelido || usuario.email, usuario.role === 'ADMIN');
       else await prisma.$transaction(async tx => {
         const cartao = await tx.quadroCartao.findUnique({ where: { id }, select: {
-          colunaId: true, arquivadoEm: true, entregaEm: true, coluna: { select: { nome: true } },
+          colunaId: true, excluidoEm: true, arquivadoEm: true, entregaEm: true, coluna: { select: { nome: true } },
         } });
-        if (!cartao) throw new Error('Cartão indisponível.');
+        if (!cartao || cartao.excluidoEm) throw new Error('Cartão indisponível.');
         if (cartao.arquivadoEm && operacao !== 'reabrir') throw new Error('Reabra o cartão para editar.');
 
         const nomeColunaOriginal = cartao.coluna.nome;

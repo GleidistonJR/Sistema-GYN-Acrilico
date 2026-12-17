@@ -8,7 +8,7 @@ const normalizar = (nome: string) => nome.normalize('NFD').replace(/\p{M}/gu, ''
 export async function dadosPedidosQuadro(chaves: string[]) {
   if (!chaves.length) return new Map();
   const cartoes = await prisma.quadroCartao.findMany({
-    where: { OR: [{ atalhoTrello: { in: chaves.filter(chave => /^[a-z\d]{8}$/i.test(chave)) } },
+    where: { excluidoEm: null, OR: [{ atalhoTrello: { in: chaves.filter(chave => /^[a-z\d]{8}$/i.test(chave)) } },
       { id: { in: chaves.flatMap(chave => idCartaoLocal(chave) ?? []) } }] },
     select: { id: true, atalhoTrello: true, titulo: true, arquivadoEm: true,
       coluna: { select: { nome: true, arquivada: true } },

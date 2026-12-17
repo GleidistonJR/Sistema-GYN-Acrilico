@@ -24,6 +24,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const [locais, remotos] = await Promise.all([
       prisma.pedidoCliente.findMany({
         where: {
+          excluidoEm: null,
           OR: [
             ...(numero ? [{ numero }] : []),
             ...(telefone ? [{ telefone }] : []),
@@ -41,7 +42,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       erro: 'Não foi possível consultar o Trello agora. Tente novamente.',
     }, { status: 502, headers: privado });
     const vinculados = remotos?.length ? await prisma.pedidoCliente.findMany({
-      where: { cartao: { in: remotos.map(pedido => pedido.cartao) }, ...vinculo },
+      where: { cartao: { in: remotos.map(pedido => pedido.cartao) }, OR: [vinculo, { excluidoEm: { not: null } }] },
       select: { cartao: true },
     }) : [];
     const ocultos = new Set(vinculados.map(pedido => pedido.cartao));
@@ -53,7 +54,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const offset = Number(query.get('offset') ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0) return Response.json({ erro: 'Página inválida.' }, { status: 400, headers: privado });
   const registros = await prisma.pedidoCliente.findMany({
-    where: pedidosDoCliente(acesso.cliente),
+    where: { ...pedidosDoCliente(acesso.cliente), excluidoEm: null },
     orderBy: [{ criadoEm: 'desc' }, { cartao: 'desc' }],
     select: { cartao: true, titulo: true, numero: true, resumo: true, criadoEm: true,
       vinculos: { orderBy: { cliente: { nome: 'asc' } }, select: { cliente: { select: { id: true, nome: true } } } } },
@@ -92,7 +93,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const dados = await request.json().catch(() => null);
   const cartao = dados?.cartao;
   if (typeof cartao !== 'string' || !/^[a-z\d]{1,100}$/i.test(cartao)) return json({ erro: 'Pedido inválido.' }, 400);
-  const pedido = await prisma.pedidoCliente.findUnique({ where: { cartao }, select: { telefone: true, contatosGerenciados: true } });
+  const pedido = await prisma.pedidoCliente.findUnique({ where: { cartao }, select: { telefone: true, contatosGerenciados: true, excluidoEm: true } });
+  if (pedido?.excluidoEm) return json({ erro: 'Pedido indisponível.' }, 404);
   if (!pedido) {
     if (quadroLocalAtivo()) return json({ erro: 'Pedido indisponível.' }, 404);
     let importado;
@@ -127,7 +129,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (typeof cartao !== 'string' || !/^[a-z\d]{1,100}$/i.test(cartao)
     || typeof clienteId !== 'string' || !clienteId || clienteId.length > 100) return json({ erro: 'Vínculo inválido.' }, 400);
   const pedido = await prisma.pedidoCliente.findFirst({
-    where: { cartao, ...pedidosDoCliente(acesso.cliente) }, select: { telefone: true, contatosGerenciados: true },
+    where: { cartao, excluidoEm: null, ...pedidosDoCliente(acesso.cliente) }, select: { telefone: true, contatosGerenciados: true },
   });
   if (!pedido) return json({ erro: 'Pedido indisponível nesta conversa.' }, 404);
   if (remover === true) {

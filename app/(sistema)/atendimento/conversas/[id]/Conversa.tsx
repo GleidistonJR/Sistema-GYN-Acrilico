@@ -570,7 +570,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
         </button>)}
       </dialog>
     </header>
-    {historicoAberto && <HistoricoPedidos cliente={cliente} fechar={() => setHistoricoAberto(false)} />}
+    {historicoAberto && <HistoricoPedidos cliente={cliente} administrador={usuario.role === 'ADMIN'} fechar={() => setHistoricoAberto(false)} />}
     <dialog ref={dialogoFoto} aria-label={`Foto de ${cliente.nome}`} onClose={() => setFotoExpandida(false)}
       {...cliqueForaDaFoto}
       className="m-auto w-[min(90vw,30rem)] rounded-xl bg-surface p-3 text-foreground shadow-xl backdrop:bg-black/75">
