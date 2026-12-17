@@ -194,6 +194,10 @@ export async function salvarTextoCartao(id: string, tipo: 'titulo' | 'descricao'
 export async function atualizarQuadro(_anterior: { erro?: string }, form: FormData): Promise<{ erro?: string; cartaoCriado?: string }> {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
   const operacao = form.get('operacao');
+  if (usuario.role !== 'ADMIN' && (operacao === 'reordenarColuna' || operacao === 'excluirColuna'
+    || (operacao === 'coluna' && Boolean(form.get('coluna'))))) {
+    return { erro: 'Apenas administradores podem renomear, mover ou excluir colunas.' };
+  }
   let cartaoId: string | undefined;
   let abrir = false;
   try {
@@ -216,6 +220,19 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         const posicao = referencia?.posicao ?? ((await tx.quadroColuna.aggregate({ _max: { posicao: true } }))._max.posicao ?? -1) + 1;
         if (referencia) await tx.quadroColuna.updateMany({ where: { posicao: { gte: posicao } }, data: { posicao: { increment: 1 } } });
         await tx.quadroColuna.create({ data: { nome, posicao } });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } else if (operacao === 'excluirColuna') {
+      const id = identificador(form, 'coluna');
+      await prisma.$transaction(async tx => {
+        const alterada = await tx.quadroColuna.updateMany({ where: {
+          id, arquivada: false,
+          cartoes: { none: { arquivadoEm: null, excluidoEm: null } },
+          espelhos: { none: { cartao: { arquivadoEm: null, excluidoEm: null } } },
+        }, data: { arquivada: true } });
+        if (alterada.count) return;
+        const coluna = await tx.quadroColuna.findUnique({ where: { id }, select: { arquivada: true } });
+        if (!coluna) throw new Error('Coluna indisponível.');
+        if (!coluna.arquivada) throw new Error('Mova os cartões e espelhos ativos para outra coluna antes de excluir.');
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } else if (operacao === 'reordenarCartao') {
       const coluna = identificador(form, 'coluna');

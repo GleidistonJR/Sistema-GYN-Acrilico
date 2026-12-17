@@ -47,7 +47,8 @@ export default async function Quadro() {
           const pagina = paginas.get(coluna.id) ?? { cartoes: [], total: 0 };
           return <Fragment key={coluna.id}>
             <InserirColuna antes={coluna.id} />
-            <ColunaRecolhivel id={coluna.id} nome={coluna.nome} ordem={ordem} quantidade={pagina.total} arquivo={false} recolhidaInicial={recolhidas.has(coluna.id)}>
+            <ColunaRecolhivel id={coluna.id} nome={coluna.nome} ordem={ordem} quantidade={pagina.total} arquivo={false}
+              administrador={usuario.role === 'ADMIN'} recolhidaInicial={recolhidas.has(coluna.id)}>
               <CartoesColuna key={JSON.stringify([ordem, revisao, pagina.total, pagina.cartoes.map(cartao => cartao.id)])}
                 coluna={coluna.id} nome={coluna.nome} inicial={pagina} hoje={hoje} />
               <CriarCartaoNoQuadro coluna={coluna.id} nome={coluna.nome} campo={campo} />

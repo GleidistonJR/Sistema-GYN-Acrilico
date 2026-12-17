@@ -1,13 +1,14 @@
 'use client';
 
 import { useRef, useState, useTransition, type ReactNode } from 'react';
-import { Check, Ellipsis, GripVertical, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { Check, Ellipsis, GripVertical, PanelLeftClose, PanelLeftOpen, Trash2, X } from 'lucide-react';
 import { atualizarQuadro, lembrarColunaRecolhida, ordenarColunaQuadro } from './actions';
 import { FormularioQuadro, SalvarQuadro } from './FormularioQuadro';
 import { ordensColunaQuadro, type OrdemColunaQuadro } from '@/lib/quadro';
 
-export function ColunaRecolhivel({ id, nome, ordem, quantidade, arquivo, recolhidaInicial, children }: {
-  id: string; nome: string; ordem: OrdemColunaQuadro; quantidade: number; arquivo: boolean; recolhidaInicial: boolean; children: ReactNode;
+export function ColunaRecolhivel({ id, nome, ordem, quantidade, arquivo, administrador, recolhidaInicial, children }: {
+  id: string; nome: string; ordem: OrdemColunaQuadro; quantidade: number; arquivo: boolean; administrador: boolean;
+  recolhidaInicial: boolean; children: ReactNode;
 }) {
   const [recolhida, setRecolhida] = useState(recolhidaInicial);
   const [ocupado, transicao] = useTransition();
@@ -16,7 +17,7 @@ export function ColunaRecolhivel({ id, nome, ordem, quantidade, arquivo, recolhi
   const Icone = recolhida ? PanelLeftOpen : PanelLeftClose;
   return <section data-coluna-quadro={id} className={`flex max-h-full shrink-0 flex-col rounded-2xl border border-[var(--quadro-coluna-borda,var(--line))] bg-[var(--quadro-coluna,var(--surface-muted))] shadow-[var(--quadro-coluna-sombra,0_0_#0000)] data-[soltar=cartao]:border-info-ink data-[soltar=antes]:shadow-[-4px_0_var(--color-info-ink)] data-[soltar=depois]:shadow-[4px_0_var(--color-info-ink)] ${arquivo ? 'mr-3' : ''} ${recolhida ? 'w-12' : 'w-[min(19rem,83vw)]'}`}>
     <header className={`flex shrink-0 gap-2 ${recolhida ? 'flex-col items-center px-1 py-2' : 'items-center justify-between px-3 py-2'}`}>
-      {!arquivo && !recolhida && <button type="button" draggable data-arrastar-coluna={id}
+      {administrador && !arquivo && !recolhida && <button type="button" draggable data-arrastar-coluna={id}
         aria-label={`Reordenar coluna ${nome}`} title="Arraste ou use as setas para reordenar"
         className="grid size-7 shrink-0 cursor-grab place-items-center rounded text-muted hover:bg-surface hover:text-foreground active:cursor-grabbing">
         <GripVertical size={16} aria-hidden="true" />
@@ -38,9 +39,9 @@ export function ColunaRecolhivel({ id, nome, ordem, quantidade, arquivo, recolhi
         <Icone size={17} aria-hidden="true" />
       </button>
       {recolhida ? <h2 title={nome} className="max-h-52 overflow-hidden text-sm font-semibold [writing-mode:vertical-rl]">{nome}</h2>
-        : arquivo ? <h2 className="min-w-0 flex-1 break-words font-bold">{nome}</h2> : <NomeColuna id={id} nome={nome} />}
+        : arquivo || !administrador ? <h2 className="min-w-0 flex-1 break-words font-bold">{nome}</h2> : <NomeColuna id={id} nome={nome} />}
       <span className="text-xs text-muted">{quantidade}</span>
-      {!recolhida && <OrdenarColuna id={id} nome={nome} ordem={ordem} />}
+      {!recolhida && <OrdenarColuna id={id} nome={nome} ordem={ordem} podeExcluir={administrador && !arquivo} />}
     </header>
     {erro && <p role="alert" className="px-1 pb-1 break-words text-xs text-danger-ink">{erro}</p>}
     <div id={`conteudo-${id}`} className={recolhida ? 'hidden' : 'flex min-h-0 flex-col px-3 pb-3'}>
@@ -49,14 +50,15 @@ export function ColunaRecolhivel({ id, nome, ordem, quantidade, arquivo, recolhi
   </section>;
 }
 
-function OrdenarColuna({ id, nome, ordem }: { id: string; nome: string; ordem: OrdemColunaQuadro }) {
+function OrdenarColuna({ id, nome, ordem, podeExcluir }: { id: string; nome: string; ordem: OrdemColunaQuadro; podeExcluir: boolean }) {
   const menu = useRef<HTMLDivElement>(null);
   const gatilho = useRef<HTMLButtonElement>(null);
   const [pendente, iniciar] = useTransition();
   const [erro, setErro] = useState('');
   const menuId = `ordem-${id}`;
+  const rotuloMenu = podeExcluir ? 'Opções da coluna' : 'Ordenar cartões';
   return <div className="order-last shrink-0">
-    <button ref={gatilho} type="button" popoverTarget={menuId} aria-label={`Ordenar cartões em ${nome}`} title="Ordenar cartões"
+    <button ref={gatilho} type="button" popoverTarget={menuId} aria-label={`${rotuloMenu}: ${nome}`} title={rotuloMenu}
       className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface hover:text-foreground"
       onClick={evento => {
         if (!menu.current) return;
@@ -75,7 +77,7 @@ function OrdenarColuna({ id, nome, ordem }: { id: string; nome: string; ordem: O
       }}>
       <Ellipsis size={18} aria-hidden="true" />
     </button>
-    <div ref={menu} id={menuId} popover="auto" aria-label="Ordenar cartões"
+    <div ref={menu} id={menuId} popover="auto" aria-label={rotuloMenu}
       className="fixed inset-auto m-0 overflow-y-auto rounded-xl border border-line bg-surface p-2 text-foreground shadow-lg">
       <p className="px-2 pb-1 text-xs font-semibold text-muted">Ordenar cartões</p>
       {Object.entries(ordensColunaQuadro).filter(([valor]) => valor !== 'manual' || ordem === 'manual').map(([valor, rotulo]) => <button key={valor} type="button" aria-pressed={ordem === valor}
@@ -96,6 +98,22 @@ function OrdenarColuna({ id, nome, ordem }: { id: string; nome: string; ordem: O
         }}>
         {rotulo}{ordem === valor && <Check size={15} className="shrink-0" aria-hidden="true" />}
       </button>)}
+      {podeExcluir && <button type="button" disabled={pendente}
+        className="mt-1 flex min-h-9 w-full items-center gap-2 border-t border-line px-2 text-left text-sm text-danger-ink hover:bg-danger-soft disabled:opacity-50"
+        onClick={() => {
+          if (!window.confirm(`Excluir a coluna “${nome}” do quadro?`)) return;
+          setErro('');
+          const form = new FormData();
+          form.set('operacao', 'excluirColuna');
+          form.set('coluna', id);
+          iniciar(async () => {
+            try {
+              const resultado = await atualizarQuadro({}, form);
+              if (resultado.erro) setErro(resultado.erro);
+              else menu.current?.hidePopover();
+            } catch { setErro('Não foi possível excluir a coluna.'); }
+          });
+        }}><Trash2 size={15} aria-hidden="true" /> Excluir coluna</button>}
       {erro && <p role="alert" className="px-2 text-xs text-danger-ink">{erro}</p>}
     </div>
   </div>;
