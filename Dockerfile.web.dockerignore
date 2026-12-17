@@ -12,5 +12,6 @@
 !tailwind.config.js
 !tsconfig.json
 !proxy.ts
+!instrumentation.ts
 **/.env*
 **/*.pem
