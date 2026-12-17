@@ -4,6 +4,7 @@ import { useOptimistic, useRef, useState, useTransition } from 'react';
 import { Plus, UserRound, X } from 'lucide-react';
 import { nomeResponsavelQuadro, type ResponsavelQuadro } from '@/lib/quadro';
 import { alterarResponsavelQuadro } from './actions';
+import AvatarResponsavel from './AvatarResponsavel';
 
 export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, somenteLeitura, meuId }: {
   cartao: string; selecionados: ResponsavelQuadro[]; disponiveis: ResponsavelQuadro[]; somenteLeitura: boolean; meuId: string;
@@ -67,7 +68,8 @@ export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, 
     {visiveis.length ? <ul aria-label="Responsáveis selecionados" className="flex flex-wrap gap-2">
       {visiveis.map(membro => {
         const removivel = !somenteLeitura && !membro.id.startsWith('cache-');
-        return <li key={membro.id} title={membro.nome} className={`relative rounded-md bg-info-soft px-2 py-1 text-sm text-info-ink ${removivel ? 'pr-7' : ''}`}>
+        return <li key={membro.id} title={membro.nome} className={`relative flex items-center gap-2 rounded-md bg-info-soft px-2 py-1 text-sm text-info-ink ${removivel ? 'pr-7' : ''}`}>
+          <AvatarResponsavel pessoa={membro} />
           {nomeResponsavelQuadro(membro.nome, visiveis.length > 1)}
           {removivel && <button type="button" disabled={pendente} aria-label={`Remover ${membro.nome}`}
             title={`Remover ${membro.nome}`} className="absolute right-0 top-0 grid size-6 place-items-center rounded-md hover:bg-surface-muted"

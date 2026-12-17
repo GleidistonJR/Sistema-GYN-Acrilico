@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, CalendarDays, MessageSquare, Paperclip, UserRound } from 'lucide-react';
+import { ArrowLeftRight, CalendarDays, MessageSquare, Paperclip } from 'lucide-react';
 import type { CartaoResumido, PaginaColuna } from '@/lib/cartoesQuadro';
-import { corEtiquetaQuadro, nomeResponsavelQuadro, rotuloEntregaQuadro, situacaoDataEntregaQuadro } from '@/lib/quadro';
+import { corEtiquetaQuadro, rotuloEntregaQuadro, situacaoDataEntregaQuadro } from '@/lib/quadro';
+import AvatarResponsavel from './AvatarResponsavel';
 import { CartaoNoQuadro, eventoEtiquetaQuadro } from './InteracoesQuadro';
 
 const estiloEntrega = {
@@ -92,11 +93,8 @@ export default function CartoesColuna({ coluna, nome, inicial, hoje }: { coluna:
                     <span className="sr-only">{estilo.rotulo} </span>
                     <time dateTime={cartao.entregaEm ?? undefined}>{rotuloEntregaQuadro.format(entrega)}</time>
                   </span>}
-                  {responsaveis.length > 0 && <span className="inline-flex min-w-0 items-center gap-1"
-                    title={responsaveis.join(', ')}>
-                    <UserRound size={13} className="shrink-0" aria-hidden="true" />
-                    <span className="break-words"><span className="sr-only">Responsáveis </span>
-                      {responsaveis.map(nome => nomeResponsavelQuadro(nome, responsaveis.length > 1)).join(', ')}</span>
+                  {responsaveis.length > 0 && <span role="group" aria-label="Responsáveis" className="inline-flex flex-wrap items-center gap-1.5">
+                    {responsaveis.map(pessoa => <AvatarResponsavel key={pessoa.id} pessoa={pessoa} />)}
                   </span>}
                 </div>}
                 {!!cartao.etiquetas.length && <ul aria-label="Etiquetas" className="mt-2 flex flex-wrap gap-1">

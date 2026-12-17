@@ -1,7 +1,8 @@
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
+import { listarVendedoresQuadro, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
+import type { ResponsavelQuadro } from '@/lib/quadro';
 
 const quantidadePagina = 20;
 const resumo = {
@@ -14,7 +15,7 @@ const resumo = {
 export type CartaoResumido = {
   id: string; titulo: string; entregaEm: string | null; coluna: { nome: string }; espelho: boolean;
   etiquetas: { id: string; nome: string; cor: string }[];
-  responsaveis: string[];
+  responsaveis: ResponsavelQuadro[];
   _count: { comentarios: number; anexos: number };
 };
 export type PaginaColuna = { cartoes: CartaoResumido[]; total: number };
@@ -64,7 +65,10 @@ export async function listarCartoesQuadro(usuarioId: string, coluna?: string, in
   const cartoes = await prisma.quadroCartao.findMany({
     where: { id: { in: [...new Set(linhas.map(linha => linha.cartao))] } }, select: resumo,
   });
-  const pessoas = await responsaveisSistemaQuadro([...new Set(cartoes.flatMap(cartao => cartao.responsaveisSistema))]);
+  const [pessoas, equipe] = await Promise.all([
+    responsaveisSistemaQuadro([...new Set(cartoes.flatMap(cartao => cartao.responsaveisSistema))]),
+    cartoes.some(cartao => cartao.responsaveisTrello.length) ? listarVendedoresQuadro() : [],
+  ]);
   const porId = new Map(cartoes.map(cartao => [cartao.id, cartao]));
   const paginas = new Map<string, PaginaColuna>();
   for (const linha of linhas) {
@@ -75,7 +79,7 @@ export async function listarCartoesQuadro(usuarioId: string, coluna?: string, in
     pagina.cartoes.push({
       id: cartao.id, titulo: cartao.titulo, coluna: cartao.coluna, espelho: linha.espelho,
       entregaEm: cartao.entregaEm?.toISOString() ?? null, etiquetas: cartao.etiquetas, _count: cartao._count,
-      responsaveis: responsaveisVisiveisQuadro(cartao, pessoas).map(pessoa => pessoa.nome),
+      responsaveis: responsaveisVisiveisQuadro(cartao, pessoas, equipe),
     });
   }
   return paginas;

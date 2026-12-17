@@ -193,11 +193,19 @@ model Colaborador {
   inativadoEm DateTime?
 
   pontos Ponto[] // Um colaborador tem muitos pontos
+  foto FotoColaborador?
 
   userId String? @unique
   user   User?   @relation(fields: [userId], references: [id])
   mensagensInternasEnviadas MensagemInterna[] @relation("RemetenteInterno")
   mensagensInternasRecebidas MensagemInterna[] @relation("DestinatarioInterno")
+}
+
+model FotoColaborador {
+  colaboradorId Int @id
+  colaborador Colaborador @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  dados Bytes
+  atualizadoEm DateTime @updatedAt
 }
 
 model MensagemInterna {

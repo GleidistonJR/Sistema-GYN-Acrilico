@@ -1,11 +1,42 @@
 "use server";
-import { exigirUsuario } from "@/lib/autorizacao";
+import { exigirPerfil, exigirUsuario } from "@/lib/autorizacao";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache"; // Importante para atualizar a tela
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { bloquearAlteracoesDeAcesso } from '@/lib/gestao-acessos';
 import { dataPonto, FUSO_PONTO } from '@/lib/relatorioPonto';
+import { prepararFoto } from '@/lib/fotos';
+import { urlFotoColaborador } from '@/lib/fotoColaborador';
+
+export async function salvarFotoColaborador(id: number, valor: string | null) {
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) return { erro: 'Colaborador inválido.' };
+  await exigirPerfil(id);
+  let foto;
+  try {
+    foto = await prepararFoto(valor);
+  } catch (falha) {
+    return { erro: falha instanceof Error ? falha.message : 'Não foi possível processar a foto.' };
+  }
+  try {
+    let url = null;
+    if (foto) {
+      const { atualizadoEm } = await prisma.fotoColaborador.upsert({
+        where: { colaboradorId: id }, create: { colaboradorId: id, dados: foto.dados },
+        update: { dados: foto.dados }, select: { atualizadoEm: true },
+      });
+      url = urlFotoColaborador(id, atualizadoEm);
+    } else if (valor === null) {
+      await prisma.fotoColaborador.deleteMany({ where: { colaboradorId: id } });
+    } else return { erro: 'Selecione uma foto.' };
+    revalidatePath(`/administracao/colaboradores/${id}`);
+    revalidatePath('/quadro');
+    revalidatePath('/quadro/cartao/[id]', 'page');
+    return { url };
+  } catch {
+    return { erro: 'Não foi possível salvar a foto.' };
+  }
+}
 
 interface Pontos {
   id: number;

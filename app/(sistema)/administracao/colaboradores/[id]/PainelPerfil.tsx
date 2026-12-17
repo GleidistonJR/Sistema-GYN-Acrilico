@@ -6,6 +6,7 @@ import EspelhoPonto from '../../EspelhoPonto';
 import BotaoImprimir from '../../BotaoImprimir';
 import TabelaHistoricoPonto from "./TabelaHistoricoPonto";
 import type { Ponto } from '@prisma/client';
+import FotoPerfil from './FotoPerfil';
 
 interface PainelProps {
   role: string;
@@ -15,6 +16,7 @@ interface PainelProps {
   mesInicialValue: string;
   agoraInicial: number;
   navegacao: ReactNode;
+  fotoUrl: string | null;
 }
 
 export default function PainelPerfil({
@@ -24,7 +26,8 @@ export default function PainelPerfil({
   diasUteisIniciais,
   mesInicialValue,
   agoraInicial,
-  navegacao
+  navegacao,
+  fotoUrl
 }: PainelProps) {
 
   const resumo = calcularResumoPonto(linhasParaImpressao, diasUteisIniciais, new Date(agoraInicial));
@@ -71,6 +74,7 @@ export default function PainelPerfil({
               {colaborador.inativadoEm && <p className="text-sm text-muted">
                 Inativo desde {colaborador.inativadoEm.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
               </p>}
+              <FotoPerfil id={colaborador.id} url={fotoUrl} />
             </div>
             <div className="bg-surface p-4 sm:p-6 rounded-xl shadow-sm border md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-info-soft/50 p-4 rounded-lg flex flex-col justify-center items-center border border-info-line">

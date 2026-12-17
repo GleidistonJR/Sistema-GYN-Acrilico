@@ -1,6 +1,6 @@
 export const LIMITE_ANEXO_QUADRO = 10 * 1024 * 1024;
 
-export type ResponsavelQuadro = { id: string; nome: string };
+export type ResponsavelQuadro = { id: string; nome: string; fotoUrl?: string };
 
 export function nomeResponsavelQuadro(nome: string, abreviar: boolean) {
   return abreviar ? nome.split(/\s+/, 1)[0] : nome;

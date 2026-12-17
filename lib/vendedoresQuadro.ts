@@ -1,13 +1,16 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import type { ResponsavelQuadro } from '@/lib/quadro';
+import { urlFotoColaborador } from '@/lib/fotoColaborador';
 
 const perfilEquipe = ['ADMIN', 'USER'];
-const campos = { id: true, apelido: true, colaborador: { select: { nome: true } } } as const;
-type Pessoa = { id: string; apelido: string | null; colaborador: { nome: string } | null };
+const campos = { id: true, apelido: true, colaborador: { select: { id: true, nome: true, foto: { select: { atualizadoEm: true } } } } } as const;
+type Pessoa = { id: string; apelido: string | null; colaborador: { id: number; nome: string; foto: { atualizadoEm: Date } | null } | null };
 
 function responsavel(pessoa: Pessoa) {
-  return { id: `sistema:${pessoa.id}`, nome: pessoa.colaborador?.nome ?? pessoa.apelido ?? 'Vendedor', apelido: pessoa.apelido };
+  const colaborador = pessoa.colaborador;
+  return { id: `sistema:${pessoa.id}`, nome: colaborador?.nome ?? pessoa.apelido ?? 'Vendedor', apelido: pessoa.apelido,
+    fotoUrl: colaborador?.foto ? urlFotoColaborador(colaborador.id, colaborador.foto.atualizadoEm) : undefined };
 }
 
 export async function listarVendedoresQuadro() {
@@ -40,10 +43,14 @@ export function membroDoVendedor(vendedor: ResponsavelQuadro & { apelido?: strin
 }
 
 export function responsaveisVisiveisQuadro(cartao: { responsaveisSistema: string[]; responsavelIds: string[]; responsaveisTrello: string[] },
-  vendedores: Awaited<ReturnType<typeof responsaveisSistemaQuadro>>) {
+  vendedores: Awaited<ReturnType<typeof responsaveisSistemaQuadro>>, equipe: Awaited<ReturnType<typeof listarVendedoresQuadro>> = []): ResponsavelQuadro[] {
   const ids = new Set(cartao.responsaveisSistema.map(id => `sistema:${id}`));
   const locais = vendedores.filter(vendedor => ids.has(vendedor.id));
   const remotos = cartao.responsaveisTrello.map((nome, i) => ({ id: cartao.responsavelIds[i] ?? `cache-${i}`, nome }));
   const duplicados = new Set(locais.flatMap(local => membroDoVendedor(local, remotos)?.id ?? []));
-  return [...locais, ...remotos.filter(remoto => !duplicados.has(remoto.id))];
+  const correspondencias = equipe.map(pessoa => ({ pessoa, membro: membroDoVendedor(pessoa, remotos)?.id }));
+  return [...locais, ...remotos.filter(remoto => !duplicados.has(remoto.id)).map(remoto => {
+    const candidatos = correspondencias.filter(({ membro }) => membro === remoto.id);
+    return { ...remoto, fotoUrl: candidatos.length === 1 ? candidatos[0].pessoa.fotoUrl : undefined };
+  })];
 }

@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { montarLinhasPonto, periodoRelatorioPonto } from '@/lib/relatorioPonto';
 import PainelPerfil from "./PainelPerfil";
 import AtualizacaoPagina from '@/app/(sistema)/components/AtualizacaoPagina';
+import { urlFotoColaborador } from '@/lib/fotoColaborador';
 
 interface DetalhesProps {
   params: Promise<{ id: string }>;
@@ -30,6 +31,7 @@ export default async function DetalhesColaborador({ params, searchParams }: Deta
     where: { id: idNumero },
     select: {
       id: true, nome: true, cargo: true, cpf: true, inativadoEm: true,
+      foto: { select: { atualizadoEm: true } },
       pontos: {
         where: { dataHora: { gte: inicioMes, lte: fimMes } },
         orderBy: { dataHora: 'asc' },
@@ -56,6 +58,7 @@ export default async function DetalhesColaborador({ params, searchParams }: Deta
       <PainelPerfil role={usuario.role}
         key={colaborador.id}
         colaborador={colaborador}
+        fotoUrl={colaborador.foto ? urlFotoColaborador(colaborador.id, colaborador.foto.atualizadoEm) : null}
         linhasParaImpressao={linhasParaImpressao}
         diasUteisIniciais={diasUteisIniciais}
         mesInicialValue={mesInicialValue}

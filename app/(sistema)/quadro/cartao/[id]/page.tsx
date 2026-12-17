@@ -72,11 +72,11 @@ export default async function CartaoQuadro({ params, searchParams }: {
   const membrosEditaveis = !somenteLeitura && (quadroLocalAtivo() || !cartao.origemTrello || Boolean(origem));
   const podeGerenciarContatos = permite(PERFIS_ATENDIMENTO, usuario.role);
   const [vendedores, locais, contatos] = await Promise.all([
-    membrosEditaveis ? listarVendedoresQuadro() : [],
+    membrosEditaveis || cartao.responsaveisTrello.length ? listarVendedoresQuadro() : [],
     responsaveisSistemaQuadro(cartao.responsaveisSistema),
     podeGerenciarContatos ? contatosDoCartao(cartao) : [],
   ]);
-  const responsaveis = responsaveisVisiveisQuadro(cartao, locais);
+  const responsaveis = responsaveisVisiveisQuadro(cartao, locais, vendedores);
   const disponiveis = vendedores.filter(vendedor => !responsaveis.some(item => item.id === vendedor.id)
     && !membroDoVendedor(vendedor, responsaveis.filter(item => !item.id.startsWith('sistema:'))));
   const concluidos = cartao.checklist.filter(item => item.concluido).length;
