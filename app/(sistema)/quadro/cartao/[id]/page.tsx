@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CalendarDays, CheckSquare, History, MessageSquare, Paperclip } from 'lucide-react';
+import { CalendarDays, Check, CheckSquare, History, MessageSquare, Paperclip } from 'lucide-react';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_ATENDIMENTO, PERFIS_QUADRO, permite } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
@@ -117,6 +117,15 @@ export default async function CartaoQuadro({ params, searchParams }: {
               : <FormularioQuadro key={cartao.entregaEm?.toISOString() ?? ''} operacao="entrega" cartao={id}>
                 <SelecionarEntregaQuadro atual={cartao.entregaEm ? dataEntregaQuadro.format(cartao.entregaEm) : ''} campo={campo} />
               </FormularioQuadro>}
+            <div className="flex flex-wrap items-center gap-2">
+              {cartao.concluido && <span className="inline-flex items-center gap-1 rounded-md bg-success-soft px-2 py-1 text-sm font-medium text-success-ink">
+                <Check size={15} aria-hidden="true" /> Concluído
+              </span>}
+              {!somenteLeitura && <FormularioQuadro operacao="conclusao" cartao={id}>
+                <input type="hidden" name="concluido" value={cartao.concluido ? '0' : '1'} />
+                <SalvarQuadro>{cartao.concluido ? 'Desmarcar conclusão' : 'Marcar como concluído'}</SalvarQuadro>
+              </FormularioQuadro>}
+            </div>
           </section>
         </div>
         <section className={secao}>

@@ -11,7 +11,8 @@ export const ordensColunaQuadro = {
   recentes: 'Data de criação (mais recentes primeiro)',
   antigos: 'Data de criação (mais antigos primeiro)',
   nome: 'Nome do cartão (A–Z)',
-  entrega: 'Data de entrega (mais cedo primeiro)',
+  entrega: 'Data de entrega (mais recentes primeiro)',
+  entregaAntiga: 'Data de entrega (mais antigos primeiro)',
 } as const;
 
 export type OrdemColunaQuadro = keyof typeof ordensColunaQuadro;
@@ -23,8 +24,11 @@ export function ordemColunaQuadro(valor: unknown): valor is OrdemColunaQuadro {
 export const dataEntregaQuadro = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 export const rotuloEntregaQuadro = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeZone: 'America/Sao_Paulo' });
 
-export function situacaoDataEntregaQuadro(entrega: Date, hoje: string, colunaOriginal: string) {
-  if (/^entregues?$/i.test(colunaOriginal.trim())) return 'programada';
+export function colunaDeConclusaoQuadro(nome: string) {
+  return /^(conclu[ií]dos?|entregues?)(?![\p{L}\p{N}])/iu.test(nome.trim());
+}
+
+export function situacaoDataEntregaQuadro(entrega: Date, hoje: string) {
   const dia = dataEntregaQuadro.format(entrega);
   return dia === hoje ? 'hoje' : dia < hoje ? 'atrasada' : 'programada';
 }

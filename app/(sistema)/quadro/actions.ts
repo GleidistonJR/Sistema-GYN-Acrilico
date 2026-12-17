@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
-import { corHexEtiquetaQuadro, coresEtiquetasQuadro, idQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { colunaDeConclusaoQuadro, corHexEtiquetaQuadro, coresEtiquetasQuadro, idQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCartaoNoQuadroTrello, listarMembrosQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro } from '@/lib/vendedoresQuadro';
 import { chaveCartaoLocal } from '@/lib/chaveCartao';
@@ -249,7 +249,8 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         const coluna = await prisma.quadroColuna.findFirst({ where: { id: colunaId, arquivada: false }, select: { nome: true } });
         if (!coluna) throw new Error('Coluna indisponível.');
         cartaoId = (await prisma.quadroCartao.create({
-          data: { titulo, colunaId, comentarios: { create: dadosAtividadeQuadro(usuario, `Criou o cartão em “${coluna.nome}”.`) } },
+          data: { titulo, colunaId, concluido: colunaDeConclusaoQuadro(coluna.nome),
+            comentarios: { create: dadosAtividadeQuadro(usuario, `Criou o cartão em “${coluna.nome}”.`) } },
           select: { id: true },
         })).id;
       }
@@ -260,7 +261,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
       const origem = quadroTrelloAtivo() ? (await prisma.quadroCartao.findUnique({
         where: { id }, select: { origemTrello: true },
       }))?.origemTrello : null;
-      if (origem) await atualizarVinculado(form, id, origem, usuario.colaborador?.nome || usuario.apelido || usuario.email, usuario.role === 'ADMIN');
+      if (origem && operacao !== 'conclusao') await atualizarVinculado(form, id, origem, usuario.colaborador?.nome || usuario.apelido || usuario.email, usuario.role === 'ADMIN');
       else await prisma.$transaction(async tx => {
         const cartao = await tx.quadroCartao.findUnique({ where: { id }, select: {
           colunaId: true, arquivadoEm: true, entregaEm: true, coluna: { select: { nome: true } },
@@ -269,7 +270,19 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         if (cartao.arquivadoEm && operacao !== 'reabrir') throw new Error('Reabra o cartão para editar.');
 
         const registrar = (texto: string) => tx.quadroComentario.create({ data: { cartaoId: id, ...dadosAtividadeQuadro(usuario, texto) } });
+        async function marcarConclusao(concluido: boolean) {
+          const alterado = await tx.quadroCartao.updateMany({
+            where: { id, arquivadoEm: null, concluido: !concluido }, data: { concluido },
+          });
+          if (alterado.count) await registrar(concluido ? 'Marcou o cartão como concluído.' : 'Removeu a conclusão do cartão.');
+        }
         switch (operacao) {
+          case 'conclusao': {
+            const valor = form.get('concluido');
+            if (valor !== '0' && valor !== '1') throw new Error('Confira a situação do cartão.');
+            await marcarConclusao(valor === '1');
+            break;
+          }
           case 'entrega': {
             const entregaEm = lerDataEntrega(form);
             if (entregaEm?.getTime() === cartao.entregaEm?.getTime()) break;
@@ -285,6 +298,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             await tx.quadroEspelho.deleteMany({ where: { cartaoId: id, colunaId } });
             await tx.quadroCartao.update({ where: { id }, data: { colunaId } });
             await registrar(`Moveu o cartão de “${cartao.coluna.nome}” para “${destino.nome}”.`);
+            if (colunaDeConclusaoQuadro(destino.nome)) await marcarConclusao(true);
             break;
           }
           case 'moverEspelho': {
@@ -298,6 +312,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
             const alterado = await tx.quadroEspelho.updateMany({ where: { cartaoId: id, colunaId: anterior }, data: { colunaId } });
             if (!alterado.count) throw new Error('Espelho indisponível.');
             await registrar(`Moveu um espelho para “${destinos.nome}”.`);
+            if (colunaDeConclusaoQuadro(destinos.nome)) await marcarConclusao(true);
             break;
           }
           case 'espelhar': {

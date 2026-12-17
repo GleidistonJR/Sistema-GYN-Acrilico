@@ -6,7 +6,7 @@ import type { ResponsavelQuadro } from '@/lib/quadro';
 
 const quantidadePagina = 20;
 const resumo = {
-  id: true, titulo: true, entregaEm: true, responsaveisSistema: true, responsavelIds: true, responsaveisTrello: true,
+  id: true, titulo: true, entregaEm: true, concluido: true, responsaveisSistema: true, responsavelIds: true, responsaveisTrello: true,
   coluna: { select: { nome: true } },
   etiquetas: { select: { id: true, nome: true, cor: true }, orderBy: { nome: 'asc' } },
   _count: { select: { comentarios: { where: { atividade: false } }, anexos: true } },
@@ -16,6 +16,7 @@ export type CartaoResumido = {
   id: string; titulo: string; entregaEm: string | null; coluna: { nome: string }; espelho: boolean;
   etiquetas: { id: string; nome: string; cor: string }[];
   responsaveis: ResponsavelQuadro[];
+  concluido: boolean;
   _count: { comentarios: number; anexos: number };
 };
 export type PaginaColuna = { cartoes: CartaoResumido[]; total: number };
@@ -35,7 +36,8 @@ function rankingCartoesQuadro(usuarioId: string, coluna?: string) {
           CASE WHEN o.ordem = 'nome' THEN lower(translate(c.titulo,
             'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç',
             'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc')) END ASC,
-          CASE WHEN o.ordem = 'entrega' THEN c."entregaEm" END ASC NULLS LAST,
+          CASE WHEN o.ordem = 'entrega' THEN c."entregaEm" END DESC NULLS LAST,
+          CASE WHEN o.ordem = 'entregaAntiga' THEN c."entregaEm" END ASC NULLS LAST,
           c."criadoEm" DESC, c.id) AS posicao
       FROM exibicoes x
       JOIN "QuadroCartao" c ON c.id = x.cartao
@@ -78,7 +80,7 @@ export async function listarCartoesQuadro(usuarioId: string, coluna?: string, in
     if (!cartao) continue;
     pagina.cartoes.push({
       id: cartao.id, titulo: cartao.titulo, coluna: cartao.coluna, espelho: linha.espelho,
-      entregaEm: cartao.entregaEm?.toISOString() ?? null, etiquetas: cartao.etiquetas, _count: cartao._count,
+      entregaEm: cartao.entregaEm?.toISOString() ?? null, concluido: cartao.concluido, etiquetas: cartao.etiquetas, _count: cartao._count,
       responsaveis: responsaveisVisiveisQuadro(cartao, pessoas, equipe),
     });
   }

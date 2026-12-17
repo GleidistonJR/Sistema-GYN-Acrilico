@@ -28,6 +28,7 @@ model QuadroCartao {
   responsavelVendaDefinido Boolean @default(false)
   detalhesImportadosEm DateTime?
   entregaEm   DateTime?
+  concluido   Boolean            @default(false)
   arquivadoEm DateTime?
   origemTrello String?           @unique @db.VarChar(24)
   atalhoTrello String?           @db.VarChar(24)
