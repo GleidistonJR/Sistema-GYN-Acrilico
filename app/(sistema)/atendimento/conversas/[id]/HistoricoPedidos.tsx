@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Columns3, ExternalLink, Plus, Tag, X } from 'lucide-react';
+import { corEtiquetaQuadro } from '@/lib/quadro';
 import EditorCartaoTrello from './EditorCartaoTrello';
 import CartaoQuadroModal from './CartaoQuadroModal';
 
@@ -9,7 +10,7 @@ type Pedido = { cartao: string; titulo: string; resumo: string | null; criadoEm:
 type Situacao = {
   colunas: { nome: string; cartao: string; arquivado: boolean }[];
   estado: 'andamento' | 'entregue' | null;
-  etiquetas?: { id: string; nome: string; financeiro: 'total' | 'entrada' | null }[];
+  etiquetas?: { id: string; nome: string; cor: string }[];
 };
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const acaoPedido = 'inline-flex items-center gap-1.5 rounded border border-current/25 px-2 py-1.5 text-xs font-semibold hover:underline disabled:opacity-50';
@@ -206,10 +207,11 @@ function ColunasPedido({ situacao, carregando }: { situacao?: Situacao; carregan
         <Tag size={13} aria-hidden="true" />Etiquetas
       </p>
       {situacao.etiquetas.length > 0 ? <ul aria-label="Etiquetas" className="flex flex-wrap gap-1.5">
-        {situacao.etiquetas.map(etiqueta => <li key={etiqueta.id} className={`rounded-full border border-current/25 px-2 py-1 text-xs font-semibold ${
-          etiqueta.financeiro === 'total' ? 'bg-success-soft text-success-ink'
-            : etiqueta.financeiro === 'entrada' ? 'bg-warning-soft text-warning-ink' : 'bg-surface-muted text-secondary'
-        }`}>{etiqueta.nome}</li>)}
+        {situacao.etiquetas.map(etiqueta => {
+          const cor = corEtiquetaQuadro(etiqueta.cor);
+          return <li key={etiqueta.id} style={cor.estilo}
+            className={`rounded-full border border-current/25 px-2 py-1 text-xs font-semibold ${cor.classe}`}>{etiqueta.nome}</li>;
+        })}
       </ul> : <p className="text-xs text-muted">Sem etiquetas</p>}
     </div>}
   </div>;
