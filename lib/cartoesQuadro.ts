@@ -36,8 +36,8 @@ function rankingCartoesQuadro(usuarioId: string, coluna?: string) {
           CASE WHEN o.ordem = 'nome' THEN lower(translate(c.titulo,
             'ÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇáàãâäéèêëíìîïóòõôöúùûüç',
             'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc')) END ASC,
-          CASE WHEN o.ordem = 'entrega' THEN c."entregaEm" END DESC NULLS LAST,
-          CASE WHEN o.ordem = 'entregaAntiga' THEN c."entregaEm" END ASC NULLS LAST,
+          CASE WHEN o.ordem = 'entrega' THEN c."entregaEm" END ASC NULLS LAST,
+          CASE WHEN o.ordem = 'entregaAntiga' THEN c."entregaEm" END DESC NULLS LAST,
           c."criadoEm" DESC, c.id) AS posicao
       FROM exibicoes x
       JOIN "QuadroCartao" c ON c.id = x.cartao

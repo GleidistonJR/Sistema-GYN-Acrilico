@@ -11,8 +11,8 @@ export const ordensColunaQuadro = {
   recentes: 'Data de criação (mais recentes primeiro)',
   antigos: 'Data de criação (mais antigos primeiro)',
   nome: 'Nome do cartão (A–Z)',
-  entrega: 'Data de entrega (mais recentes primeiro)',
-  entregaAntiga: 'Data de entrega (mais antigos primeiro)',
+  entrega: 'Data de entrega (mais cedo primeiro)',
+  entregaAntiga: 'Data de entrega (mais tarde primeiro)',
 } as const;
 
 export type OrdemColunaQuadro = keyof typeof ordensColunaQuadro;
