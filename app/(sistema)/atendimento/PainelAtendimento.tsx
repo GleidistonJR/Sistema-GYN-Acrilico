@@ -464,7 +464,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
             void organizarFixados(arrastado, destinoArrasto.lado, c.id);
             setArrastado(null); setDestinoArrasto(null);
           }}
-          className={`relative ${selecionado?.id === c.id ? 'bg-surface-muted' : 'hover:bg-surface'} ${arrastado === c.id ? 'opacity-60' : ''}`}>
+          className={`relative ${selecionado?.id === c.id ? 'bg-chat-selected before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-info-ink' : 'hover:bg-surface'} ${arrastado === c.id ? 'opacity-60' : ''}`}>
           {destinoArrasto?.id === c.id && <div className={`pointer-events-none absolute inset-x-2 z-10 h-0.5 bg-success-ink ${destinoArrasto.lado === 'antes' ? 'top-0' : 'bottom-0'}`} />}
           <div className="flex items-center">
           <span draggable={!salvandoFixacao} title="Arraste para fixar ou reordenar"

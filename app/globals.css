@@ -36,6 +36,7 @@
   --chat-outgoing: #d9f2e5;
   --chat-avatar: #deeee9;
   --chat-action: #08745e;
+  --chat-selected: #dbeafe;
   --chat-dot: #35465c17;
 }
 
@@ -76,6 +77,7 @@
     --chat-outgoing: #154438;
     --chat-avatar: #264840;
     --chat-action: #08745e;
+    --chat-selected: var(--surface-muted);
     --chat-dot: #ffffff0c;
   }
 }
@@ -115,6 +117,7 @@
   --color-chat-outgoing: var(--chat-outgoing);
   --color-chat-avatar: var(--chat-avatar);
   --color-chat-action: var(--chat-action);
+  --color-chat-selected: var(--chat-selected);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
