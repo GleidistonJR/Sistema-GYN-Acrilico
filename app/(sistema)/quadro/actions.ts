@@ -1,6 +1,7 @@
 'use server';
 
 import { Prisma } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 import { revalidatePath } from 'next/cache';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
@@ -128,10 +129,13 @@ export async function alterarResponsavelQuadro(id: string, membro: string, adici
   }
 }
 
-export async function excluirCartaoQuadro(id: string): Promise<{ erro?: string }> {
+export async function excluirCartaoQuadro(id: string, senha: string): Promise<{ erro?: string }> {
   const usuario = await exigirUsuario(['ADMIN']);
   if (!idQuadro(id)) return { erro: 'Cartão inválido.' };
+  if (typeof senha !== 'string' || !senha || senha.length > 256) return { erro: 'Informe sua senha.' };
   try {
+    const conta = await prisma.user.findFirst({ where: { id: usuario.id, role: 'ADMIN' }, select: { password: true } });
+    if (!conta || !await bcrypt.compare(senha, conta.password)) return { erro: 'Senha incorreta.' };
     await prisma.$transaction(async tx => {
       const cartao = await tx.quadroCartao.findUnique({ where: { id },
         select: { excluidoEm: true, arquivadoEm: true, atalhoTrello: true } });

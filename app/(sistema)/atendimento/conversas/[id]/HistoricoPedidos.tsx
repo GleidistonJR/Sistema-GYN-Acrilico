@@ -27,8 +27,7 @@ export default function HistoricoPedidos({ cliente, administrador, fechar }: {
   const [cartaoEditando, setCartaoEditando] = useState<string | null>(null);
   const [adicionandoPedido, setAdicionandoPedido] = useState(false);
   const [mensagem, setMensagem] = useState('');
-  const [erroExclusao, setErroExclusao] = useState('');
-  const [excluindo, setExcluindo] = useState<string | null>(null);
+  const [pedidoParaExcluir, setPedidoParaExcluir] = useState<Pedido | null>(null);
   const atual = resultado?.pagina === pagina ? resultado : undefined;
   const chaveSituacoes = `${pagina}:${atualizacao}`;
   const situacoesAtuais = situacoes?.chave === chaveSituacoes ? situacoes : undefined;
@@ -68,21 +67,12 @@ export default function HistoricoPedidos({ cliente, administrador, fechar }: {
     return () => controle.abort();
   }, [cliente.id, pagina, chaveSituacoes]);
 
-  async function excluir(pedido: Pedido) {
-    if (!pedido.quadroCartaoId || excluindo || !window.confirm(`Excluir o cartão “${pedido.titulo}” do quadro e do histórico de todos os contatos vinculados?`)) return;
-    setExcluindo(pedido.cartao);
-    setErroExclusao('');
-    setMensagem('');
-    try {
-      const resposta = await excluirCartaoQuadro(pedido.quadroCartaoId);
-      if (resposta.erro) throw new Error(resposta.erro);
-      setResultado(estado => estado && { ...estado, pedidos: estado.pedidos.filter(item => item.cartao !== pedido.cartao) });
-      if (atual?.pedidos.length === 1 && pagina > 0) setPagina(n => n - 1);
-      setAtualizacao(n => n + 1);
-      setMensagem('Cartão excluído do quadro e do histórico.');
-    } catch (erro) {
-      setErroExclusao(erro instanceof Error ? erro.message : 'Não foi possível excluir o cartão.');
-    } finally { setExcluindo(null); }
+  function concluirExclusao(pedido: Pedido) {
+    setPedidoParaExcluir(null);
+    setResultado(estado => estado && { ...estado, pedidos: estado.pedidos.filter(item => item.cartao !== pedido.cartao) });
+    if (atual?.pedidos.length === 1 && pagina > 0) setPagina(n => n - 1);
+    setAtualizacao(n => n + 1);
+    setMensagem('Cartão excluído do quadro e do histórico.');
   }
 
   return <><dialog ref={dialogo} aria-labelledby="titulo-historico-pedidos"
@@ -109,7 +99,6 @@ export default function HistoricoPedidos({ cliente, administrador, fechar }: {
         Nenhum pedido vinculado a este contato.
       </p>}
       {mensagem && <p role="status" className="text-sm text-success-ink">{mensagem}</p>}
-      {erroExclusao && <p role="alert" className="text-sm text-danger-ink">{erroExclusao}</p>}
       {!!atual?.pedidos.length && <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {atual.pedidos.map(pedido => {
           const somenteBling = pedido.cartao.startsWith('blingVenda');
@@ -133,8 +122,8 @@ export default function HistoricoPedidos({ cliente, administrador, fechar }: {
                   <ExternalLink size={15} aria-hidden="true" />
                 </a>}
               </>}
-            {administrador && atual.quadroLocal && pedido.quadroCartaoId && <button type="button" disabled={excluindo !== null}
-              aria-label={`Excluir cartão ${pedido.titulo}`} title="Excluir cartão" onClick={() => void excluir(pedido)}
+            {administrador && atual.quadroLocal && pedido.quadroCartaoId && <button type="button"
+              aria-label={`Excluir cartão ${pedido.titulo}`} title="Excluir cartão" onClick={() => setPedidoParaExcluir(pedido)}
               className="absolute right-2 top-2 rounded-md p-2 text-danger-ink hover:bg-danger-soft disabled:opacity-50">
               <Trash2 size={16} aria-hidden="true" />
             </button>}
@@ -147,12 +136,69 @@ export default function HistoricoPedidos({ cliente, administrador, fechar }: {
       </div>}
     </div>
   </dialog>
+  {pedidoParaExcluir && <ConfirmarExclusao pedido={pedidoParaExcluir} fechar={() => setPedidoParaExcluir(null)}
+    aoExcluir={() => concluirExclusao(pedidoParaExcluir)} />}
   {cartaoEditando && (atual?.editorQuadro
     ? <CartaoQuadroModal {...(atual.quadroLocal ? { cartao: cartaoEditando } : { codigo: cartaoEditando })}
       fechar={() => { setCartaoEditando(null); setAtualizacao(n => n + 1); }} />
     : <EditorCartaoTrello rota={`/api/atendimento/${encodeURIComponent(cliente.id)}/pedidos/${encodeURIComponent(cartaoEditando)}`}
       fechar={() => setCartaoEditando(null)} atualizar={() => setAtualizacao(n => n + 1)} />)}
   </>;
+}
+
+function ConfirmarExclusao({ pedido, fechar, aoExcluir }: { pedido: Pedido; fechar: () => void; aoExcluir: () => void }) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const emCurso = useRef(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState('');
+  useEffect(() => {
+    const dialogo = modal.current;
+    dialogo?.showModal();
+    return () => dialogo?.close();
+  }, []);
+
+  async function confirmar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (emCurso.current || !pedido.quadroCartaoId) return;
+    const formulario = evento.currentTarget;
+    const senha = new FormData(formulario).get('senha');
+    formulario.reset();
+    if (typeof senha !== 'string' || !senha) return;
+    emCurso.current = true;
+    setOcupado(true);
+    setErro('');
+    try {
+      const resposta = await excluirCartaoQuadro(pedido.quadroCartaoId, senha);
+      if (resposta.erro) { setErro(resposta.erro); return; }
+      aoExcluir();
+    } catch {
+      setErro('Não foi possível confirmar a exclusão.');
+    } finally {
+      emCurso.current = false;
+      setOcupado(false);
+    }
+  }
+
+  return <dialog ref={modal} aria-labelledby="titulo-excluir-cartao"
+    onCancel={evento => { evento.preventDefault(); if (!emCurso.current) fechar(); }}
+    className="m-auto w-[calc(100%-1.5rem)] max-w-sm rounded-xl border border-line bg-surface p-5 text-foreground shadow-xl backdrop:bg-black/60">
+    <form onSubmit={confirmar} className="space-y-3">
+      <h2 id="titulo-excluir-cartao" className="font-bold">Confirmar exclusão</h2>
+      <p className="wrap-anywhere text-sm text-muted">O cartão <strong>{pedido.titulo}</strong> será removido do quadro e do histórico dos contatos vinculados.</p>
+      <label className="grid gap-1 text-sm">
+        Sua senha
+        <input autoFocus name="senha" type="password" autoComplete="current-password" required maxLength={256} disabled={ocupado}
+          className="rounded-lg border border-line bg-surface-soft px-3 py-2" />
+      </label>
+      {erro && <p role="alert" className="text-sm text-danger-ink">{erro}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={fechar} disabled={ocupado} className={acaoPedido}>Cancelar</button>
+        <button type="submit" disabled={ocupado} className={`${acaoPedido} bg-danger-soft text-danger-ink`}>
+          {ocupado ? 'Confirmando…' : 'Excluir cartão'}
+        </button>
+      </div>
+    </form>
+  </dialog>;
 }
 
 function AdicionarPedido({ clienteId, aoVincular }: { clienteId: string; aoVincular: () => void }) {
