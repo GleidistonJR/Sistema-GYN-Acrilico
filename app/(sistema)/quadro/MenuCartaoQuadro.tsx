@@ -1,17 +1,17 @@
 'use client';
 
-import { Archive, ArrowLeft, ArrowRight, Copy, ExternalLink, Tag, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, Copy, ExternalLink, Tag, Trash2, UserRoundPlus } from 'lucide-react';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { corEtiquetaQuadro } from '@/lib/quadro';
-import { atualizarQuadro } from './actions';
+import { alterarResponsavelQuadro, atualizarQuadro } from './actions';
 
 export type AlvoMenuCartao = {
   id: string; titulo: string; coluna: string; espelho: boolean;
   x: number; y: number; gatilho: HTMLElement;
 };
 type Etiqueta = { id: string; nome: string; cor: string; marcada: boolean; protegida: boolean };
-type Opcoes = { original: string; espelhos: string[]; colunas: { id: string; nome: string }[]; etiquetas: Etiqueta[] };
+type Opcoes = { original: string; espelhos: string[]; colunas: { id: string; nome: string }[]; etiquetas: Etiqueta[]; entrarComo: string | null };
 type Tela = 'acoes' | 'mover' | 'espelhar' | 'etiquetas';
 const linha = 'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-surface-muted disabled:opacity-50';
 const normalizar = (texto: string) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
@@ -71,7 +71,9 @@ export default function MenuCartaoQuadro({ alvo, abrir, fechar, mudouEtiqueta }:
     for (const [nome, valor] of Object.entries({ operacao, cartao: alvo.id, ...valores })) form.set(nome, valor);
     iniciar(async () => {
       try {
-        const resultado = await atualizarQuadro({}, form);
+        const resultado = operacao === 'entrar'
+          ? await alterarResponsavelQuadro(alvo.id, valores.membro, true)
+          : await atualizarQuadro({}, form);
         if (resultado.erro) { setErro(resultado.erro); return; }
         if (etiqueta) {
           const alterada = { ...etiqueta, marcada: !etiqueta.marcada };
@@ -89,17 +91,20 @@ export default function MenuCartaoQuadro({ alvo, abrir, fechar, mudouEtiqueta }:
     && (!(alvo.espelho || tela === 'espelhar') || !opcoes.espelhos.includes(coluna.id))
     && normalizar(coluna.nome).includes(termo)) ?? [];
   const etiquetas = opcoes?.etiquetas.filter(etiqueta => normalizar(etiqueta.nome).includes(termo)) ?? [];
+  const entrarComo = opcoes?.entrarComo;
   const largura = Math.min(300, window.innerWidth - 16);
   const maxAltura = Math.min(380, window.innerHeight - 16);
 
   return createPortal(<div ref={painel} role="dialog" aria-label="Ações do cartão" onContextMenu={evento => evento.preventDefault()}
     style={{ width: largura, maxHeight: maxAltura,
       left: Math.max(8, Math.min(alvo.x, window.innerWidth - largura - 8)),
-      top: Math.max(8, Math.min(alvo.y, window.innerHeight - (tela === 'acoes' ? Math.min(232, maxAltura) : maxAltura) - 8)) }}
+      top: Math.max(8, Math.min(alvo.y, window.innerHeight - (tela === 'acoes' ? Math.min(268, maxAltura) : maxAltura) - 8)) }}
     className="fixed z-[80] overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-2 text-foreground shadow-xl">
     <div className="mb-1 truncate border-b border-line px-2 pb-2 text-xs font-semibold text-muted" title={alvo.titulo}>{alvo.titulo}</div>
     {tela === 'acoes' ? <>
       <button autoFocus type="button" className={linha} onClick={abrir}><ExternalLink size={16} aria-hidden="true" /> Abrir cartão</button>
+      {entrarComo && <button type="button" disabled={pendente} className={linha}
+        onClick={() => salvar('entrar', { membro: entrarComo })}><UserRoundPlus size={16} aria-hidden="true" /> Entrar</button>}
       <button type="button" className={linha} onClick={() => navegar('mover')}><ArrowRight size={16} aria-hidden="true" /> {alvo.espelho ? 'Mover espelho' : 'Mover cartão'}</button>
       <button type="button" className={linha} onClick={() => navegar('espelhar')}><Copy size={16} aria-hidden="true" /> Criar espelho</button>
       <button type="button" className={linha} onClick={() => navegar('etiquetas')}><Tag size={16} aria-hidden="true" /> Etiquetas</button>

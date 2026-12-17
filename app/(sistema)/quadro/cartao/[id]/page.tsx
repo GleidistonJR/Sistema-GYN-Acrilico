@@ -110,7 +110,7 @@ export default async function CartaoQuadro({ params, searchParams }: {
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="min-w-0 space-y-5">
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-          <ResponsaveisCartao cartao={id} selecionados={responsaveis} disponiveis={disponiveis} somenteLeitura={!membrosEditaveis} />
+          <ResponsaveisCartao cartao={id} selecionados={responsaveis} disponiveis={disponiveis} somenteLeitura={!membrosEditaveis} meuId={`sistema:${usuario.id}`} />
           <section className={`${secao} lg:min-h-36`}>
             <h2 className="flex items-center gap-2 font-bold"><CalendarDays size={18} aria-hidden="true" /> Data de entrega</h2>
             {somenteLeitura ? <p className="text-sm text-muted">{cartao.entregaEm ? rotuloEntregaQuadro.format(cartao.entregaEm) : 'Sem data definida'}</p>

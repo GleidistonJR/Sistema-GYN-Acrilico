@@ -5,8 +5,8 @@ import { Plus, UserRound, X } from 'lucide-react';
 import { nomeResponsavelQuadro, type ResponsavelQuadro } from '@/lib/quadro';
 import { alterarResponsavelQuadro } from './actions';
 
-export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, somenteLeitura }: {
-  cartao: string; selecionados: ResponsavelQuadro[]; disponiveis: ResponsavelQuadro[]; somenteLeitura: boolean;
+export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, somenteLeitura, meuId }: {
+  cartao: string; selecionados: ResponsavelQuadro[]; disponiveis: ResponsavelQuadro[]; somenteLeitura: boolean; meuId: string;
 }) {
   const [erro, setErro] = useState('');
   const [pendente, iniciar] = useTransition();
@@ -17,6 +17,7 @@ export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, 
   }) => adicionar ? [...atuais.filter(item => item.id !== membro.id), membro] : atuais.filter(item => item.id !== membro.id));
   const ids = new Set(visiveis.map(membro => membro.id));
   const opcoes = disponiveis.filter(membro => !ids.has(membro.id));
+  const eu = opcoes.find(membro => membro.id === meuId);
 
   function alternar(membro: ResponsavelQuadro, adicionar: boolean) {
     setErro('');
@@ -30,9 +31,14 @@ export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, 
   }
 
   return <section className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5 lg:min-h-36" aria-busy={pendente}>
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 font-bold"><UserRound size={17} aria-hidden="true" /> Responsáveis</h2>
-      {!somenteLeitura && <details ref={menu} className="relative"
+      {!somenteLeitura && <div className="flex items-center gap-2">
+      {eu && <button type="button" disabled={pendente} onClick={() => alternar(eu, true)}
+        className="min-h-8 rounded-md border border-line px-2 text-sm font-semibold text-info-ink hover:bg-surface-muted disabled:opacity-50">
+        Entrar
+      </button>}
+      <details ref={menu} className="relative"
         onBlur={evento => { if (evento.relatedTarget && !evento.currentTarget.contains(evento.relatedTarget)) evento.currentTarget.open = false; }}
         onKeyDown={evento => {
           if (evento.key !== 'Escape' || !evento.currentTarget.open) return;
@@ -55,7 +61,8 @@ export default function ResponsaveisCartao({ cartao, selecionados, disponiveis, 
             }}>{vendedor.nome}</button>)
             : <p className="px-2 py-1 text-sm text-muted">Nenhum vendedor disponível.</p>}
         </div>
-      </details>}
+      </details>
+      </div>}
     </div>
     {visiveis.length ? <ul aria-label="Responsáveis selecionados" className="flex flex-wrap gap-2">
       {visiveis.map(membro => {
