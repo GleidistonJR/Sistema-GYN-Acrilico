@@ -152,7 +152,7 @@ export function TituloCartao({ somenteLeitura }: { somenteLeitura: boolean }) {
   const classe = 'w-full break-words text-left text-2xl font-bold sm:text-3xl';
   const abrir = () => { cancelado.current = false; setEditando(true); };
   return <>
-    <h1 className={classe}>
+    <h1 className={`${classe} select-text`}>
       {somenteLeitura ? edicao.textos.titulo : editando
         ? <input autoFocus aria-label="Título do cartão" maxLength={160} value={edicao.textos.titulo}
           className={`${classe} rounded-lg border border-info-line bg-surface-soft px-2 py-1`}
@@ -167,10 +167,18 @@ export function TituloCartao({ somenteLeitura }: { somenteLeitura: boolean }) {
             if (evento.key === 'Escape') { cancelado.current = true; edicao.cancelar('titulo'); }
             evento.currentTarget.blur();
           }} />
-        : <button type="button" title="Dê dois cliques para editar o título" className={`${classe} cursor-text`}
-          onDoubleClick={abrir} onClick={evento => { if (evento.detail === 0 || matchMedia('(pointer: coarse)').matches) abrir(); }}>
+        : <span role="button" tabIndex={0} title="Dê dois cliques para editar o título" className="cursor-text select-text"
+          onDoubleClick={abrir}
+          onClick={evento => {
+            if (evento.detail === 0 || (matchMedia('(pointer: coarse)').matches && window.getSelection()?.isCollapsed !== false)) abrir();
+          }}
+          onKeyDown={evento => {
+            if (evento.key !== 'Enter' && evento.key !== ' ') return;
+            evento.preventDefault();
+            abrir();
+          }}>
           {edicao.textos.titulo || 'Título do cartão'}
-        </button>}
+        </span>}
     </h1>
     <EstadoEdicao campo="titulo" />
   </>;
