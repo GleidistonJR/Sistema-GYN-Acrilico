@@ -157,9 +157,10 @@ export default function AvisosAtendimento({ usuarioId, historicoRef, chatInterno
         }
         if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
         const chatVisivel = !document.hidden && document.hasFocus() && (janelaExpandida || abriuPorMensagem);
+        const modalAberto = document.querySelector('dialog:modal, [role="dialog"][aria-modal="true"]') !== null;
         for (const conversa of avisos) {
           if (!chegou(conversa)) continue;
-          if (chatVisivel && conversa.chave.startsWith('interno:')) continue;
+          if ((chatVisivel || modalAberto) && conversa.chave.startsWith('interno:')) continue;
           const notificacao = new Notification(conversa.titulo, {
             body: conversa.previa || 'Enviou uma mensagem.',
             icon: '/favicon.ico',
