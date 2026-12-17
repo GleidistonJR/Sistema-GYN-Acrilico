@@ -16,7 +16,7 @@ import OrdemChecklist from '../../OrdemChecklist';
 import EtiquetasCartao from '../../EtiquetasCartao';
 import FinanceiroCartao from '../../FinanceiroCartao';
 import { recebimentosBlingAtivos } from '@/lib/integracoes/recebimentosBling';
-import { CriarEspelhoQuadro, LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro, SelecionarEntregaQuadro } from '../../ControlesCartao';
+import { CriarEspelhoQuadro, DesmarcarConclusaoQuadro, LixeiraQuadro, MarcarItemQuadro, SelecionarColunaQuadro, SelecionarEntregaQuadro } from '../../ControlesCartao';
 import { atualizarDetalhesQuadroTrello, quadroTrelloAtivo } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro, responsaveisVisiveisQuadro } from '@/lib/vendedoresQuadro';
 import { contatosDoCartao } from '@/lib/atendimento/contatosCartao';
@@ -117,15 +117,18 @@ export default async function CartaoQuadro({ params, searchParams }: {
               : <FormularioQuadro key={cartao.entregaEm?.toISOString() ?? ''} operacao="entrega" cartao={id}>
                 <SelecionarEntregaQuadro atual={cartao.entregaEm ? dataEntregaQuadro.format(cartao.entregaEm) : ''} campo={campo} />
               </FormularioQuadro>}
-            <div className="flex flex-wrap items-center gap-2">
-              {cartao.concluido && <span className="inline-flex items-center gap-1 rounded-md bg-success-soft px-2 py-1 text-sm font-medium text-success-ink">
+            {cartao.concluido ? <FormularioQuadro operacao="conclusao" cartao={id}>
+              <span className={`relative inline-flex items-center gap-1 rounded-md bg-success-soft px-2 py-1 text-sm font-medium text-success-ink ${somenteLeitura ? '' : 'pr-7'}`}>
                 <Check size={15} aria-hidden="true" /> Concluído
-              </span>}
-              {!somenteLeitura && <FormularioQuadro operacao="conclusao" cartao={id}>
-                <input type="hidden" name="concluido" value={cartao.concluido ? '0' : '1'} />
-                <SalvarQuadro>{cartao.concluido ? 'Desmarcar conclusão' : 'Marcar como concluído'}</SalvarQuadro>
-              </FormularioQuadro>}
-            </div>
+                {!somenteLeitura && <>
+                  <input type="hidden" name="concluido" value="0" />
+                  <DesmarcarConclusaoQuadro />
+                </>}
+              </span>
+            </FormularioQuadro> : !somenteLeitura && <FormularioQuadro operacao="conclusao" cartao={id}>
+              <input type="hidden" name="concluido" value="1" />
+              <SalvarQuadro>Marcar como concluído</SalvarQuadro>
+            </FormularioQuadro>}
           </section>
         </div>
         <section className={secao}>

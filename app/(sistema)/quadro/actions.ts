@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { exigirUsuario } from '@/lib/autorizacao';
 import { PERFIS_QUADRO } from '@/lib/permissoes';
 import { prisma } from '@/lib/prisma';
-import { colunaDeConclusaoQuadro, corHexEtiquetaQuadro, coresEtiquetasQuadro, idQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
+import { colunaConcluidoQuadro, colunaDeConclusaoQuadro, corHexEtiquetaQuadro, coresEtiquetasQuadro, idQuadro, ordemColunaQuadro, rotuloEntregaQuadro } from '@/lib/quadro';
 import { alterarCartaoNoQuadroTrello, alterarResponsavelQuadroTrello, criarCartaoNoQuadroTrello, listarMembrosQuadroTrello, quadroTrelloAtivo, reordenarColunaTrello, salvarColunaTrello, salvarTextoTrello } from '@/lib/integracoes/quadroTrello';
 import { listarVendedoresQuadro, membroDoVendedor, responsaveisSistemaQuadro } from '@/lib/vendedoresQuadro';
 import { chaveCartaoLocal } from '@/lib/chaveCartao';
@@ -269,6 +269,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
         if (!cartao) throw new Error('Cartão indisponível.');
         if (cartao.arquivadoEm && operacao !== 'reabrir') throw new Error('Reabra o cartão para editar.');
 
+        const nomeColunaOriginal = cartao.coluna.nome;
         const registrar = (texto: string) => tx.quadroComentario.create({ data: { cartaoId: id, ...dadosAtividadeQuadro(usuario, texto) } });
         async function marcarConclusao(concluido: boolean) {
           const alterado = await tx.quadroCartao.updateMany({
@@ -276,10 +277,25 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
           });
           if (alterado.count) await registrar(concluido ? 'Marcou o cartão como concluído.' : 'Removeu a conclusão do cartão.');
         }
+        async function moverOriginal(destino: { id: string; nome: string }) {
+          await tx.quadroEspelho.deleteMany({ where: { cartaoId: id, colunaId: destino.id } });
+          await tx.quadroCartao.update({ where: { id }, data: { colunaId: destino.id } });
+          await registrar(`Moveu o cartão de “${nomeColunaOriginal}” para “${destino.nome}”.`);
+        }
         switch (operacao) {
           case 'conclusao': {
             const valor = form.get('concluido');
             if (valor !== '0' && valor !== '1') throw new Error('Confira a situação do cartão.');
+            if (valor === '1') {
+              const colunas = await tx.quadroColuna.findMany({
+                where: { arquivada: false }, select: { id: true, nome: true },
+                orderBy: [{ posicao: 'asc' }, { id: 'asc' }],
+              });
+              const concluidas = colunas.filter(coluna => colunaConcluidoQuadro(coluna.nome));
+              const destino = concluidas.find(coluna => coluna.id === cartao.colunaId) ?? concluidas[0];
+              if (!destino) throw new Error('A coluna Concluído está indisponível.');
+              if (destino.id !== cartao.colunaId) await moverOriginal(destino);
+            }
             await marcarConclusao(valor === '1');
             break;
           }
@@ -293,11 +309,9 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
           case 'mover': {
             const colunaId = identificador(form, 'coluna');
             if (colunaId === cartao.colunaId) break;
-            const destino = await tx.quadroColuna.findFirst({ where: { id: colunaId, arquivada: false }, select: { nome: true } });
+            const destino = await tx.quadroColuna.findFirst({ where: { id: colunaId, arquivada: false }, select: { id: true, nome: true } });
             if (!destino) throw new Error('Coluna indisponível.');
-            await tx.quadroEspelho.deleteMany({ where: { cartaoId: id, colunaId } });
-            await tx.quadroCartao.update({ where: { id }, data: { colunaId } });
-            await registrar(`Moveu o cartão de “${cartao.coluna.nome}” para “${destino.nome}”.`);
+            await moverOriginal(destino);
             if (colunaDeConclusaoQuadro(destino.nome)) await marcarConclusao(true);
             break;
           }

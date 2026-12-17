@@ -1,10 +1,18 @@
 'use client';
 
 import { useFormStatus } from 'react-dom';
-import { Check, LoaderCircle, Trash2 } from 'lucide-react';
+import { Check, LoaderCircle, Trash2, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { dataEntregaQuadro } from '@/lib/quadro';
 import BuscaOpcoesQuadro from './BuscaOpcoesQuadro';
+
+export function DesmarcarConclusaoQuadro() {
+  const { pending } = useFormStatus();
+  return <button type="submit" disabled={pending} aria-label="Desmarcar conclusão" title="Desmarcar conclusão"
+    className="absolute right-0 top-0 grid size-6 place-items-center rounded-md hover:bg-surface-muted disabled:opacity-50">
+    <X size={13} aria-hidden="true" />
+  </button>;
+}
 
 export function SelecionarEntregaQuadro({ atual, campo }: { atual: string; campo: string }) {
   const { pending } = useFormStatus();

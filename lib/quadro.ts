@@ -24,8 +24,12 @@ export function ordemColunaQuadro(valor: unknown): valor is OrdemColunaQuadro {
 export const dataEntregaQuadro = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 export const rotuloEntregaQuadro = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeZone: 'America/Sao_Paulo' });
 
+export function colunaConcluidoQuadro(nome: string) {
+  return /^conclu[ií]dos?(?![\p{L}\p{N}])/iu.test(nome.trim());
+}
+
 export function colunaDeConclusaoQuadro(nome: string) {
-  return /^(conclu[ií]dos?|entregues?)(?![\p{L}\p{N}])/iu.test(nome.trim());
+  return colunaConcluidoQuadro(nome) || /^entregues?(?![\p{L}\p{N}])/iu.test(nome.trim());
 }
 
 export function situacaoDataEntregaQuadro(entrega: Date, hoje: string) {
