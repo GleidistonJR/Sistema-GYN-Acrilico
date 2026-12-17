@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Banknote, Check, Clock3, CloudUpload, Paperclip, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, editarParcelasQuadro, sincronizarPedidoQuadro } from './acoesFinanceiro';
+import { alterarFinanceiroQuadro, conferirTotalFinanceiroBling, criarParcelamentoInterno, editarParcelasQuadro, sincronizarPedidoQuadro } from './acoesFinanceiro';
 import AnexosCartao from './AnexosCartao';
 import EditorPedidoQuadroModal from './EditorPedidoQuadroModal';
 import EnviarAnexo from './EnviarAnexo';
@@ -19,7 +19,7 @@ const iconeParcela = 'grid size-8 shrink-0 place-items-center';
 function SincronizarBling({ cartao, abrirAjuste }: { cartao: string; abrirAjuste: () => void }) {
   const [estado, sincronizar, pendente] = useActionState<{ erro?: string; mensagem?: string; aviso?: string }>(async () => {
     const resultado = await sincronizarPedidoQuadro(cartao);
-    if (resultado.ajuste) abrirAjuste();
+    if ('ajuste' in resultado && resultado.ajuste) abrirAjuste();
     return resultado;
   }, {});
   return <form action={sincronizar} className="space-y-1">
@@ -112,13 +112,37 @@ function CamposParcela({ parcela }: { parcela?: Parcela }) {
   </>;
 }
 
-export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling, integrarRecebimentos }: {
+function ParcelamentoInterno({ cartao, vencimento, fechar }: { cartao: string; vencimento?: string; fechar: () => void }) {
+  const [estado, salvar] = useActionState(async (_: { erro: string }, form: FormData) => {
+    const resultado = await criarParcelamentoInterno(cartao, form);
+    if (!resultado.erro) fechar();
+    return resultado;
+  }, { erro: '' });
+  const campo = 'w-full min-w-0 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm';
+  return <form action={salvar} className="space-y-2 rounded-lg border border-line p-3">
+    <p className="text-sm text-muted">Informe a entrada e o restante. As duas parcelas precisam somar o valor da conta única do Bling. Depois de salvar, anexe um comprovante para dar baixa em cada parcela.</p>
+    <div className="grid grid-cols-2 gap-2">
+      <label className="text-xs">Entrada (R$)<input required name="entrada" inputMode="decimal" className={campo} /></label>
+      <label className="text-xs">Vencimento da entrada<input required name="entradaData" type="date" defaultValue={vencimento} className={campo} /></label>
+      <label className="text-xs">Restante (R$)<input required name="saldo" inputMode="decimal" className={campo} /></label>
+      <label className="text-xs">Vencimento do restante<input required name="saldoData" type="date" className={campo} /></label>
+    </div>
+    <SalvarQuadro>Salvar parcelas internas</SalvarQuadro>
+    <button type="button" onClick={fechar} className="px-2 py-1 text-sm text-muted">Cancelar</button>
+    {estado.erro && <p role="alert" className="text-sm text-danger-ink">{estado.erro}</p>}
+  </form>;
+}
+
+export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeitura, administrador, numeroBling, integrarRecebimentos,
+  parcelamentoInterno, quitacaoInternaSincronizada }: {
   cartao: string; parcelas: Parcela[]; anexos: Anexo[]; somenteLeitura: boolean; administrador: boolean; numeroBling: string | null;
   integrarRecebimentos: boolean;
+  parcelamentoInterno: boolean; quitacaoInternaSincronizada: boolean;
 }) {
   const [comprovantesAbertos, setComprovantesAbertos] = useState<string | null>(null);
   const [editorBlingAberto, setEditorBlingAberto] = useState(false);
   const [editando, setEditando] = useState<string | null>(null);
+  const [ajusteInterno, setAjusteInterno] = useState(false);
   const painelComprovantes = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (comprovantesAbertos && !somenteLeitura) {
@@ -132,13 +156,21 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
   return <section className="min-w-0 space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
     <header className="flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 font-bold"><Banknote size={18} aria-hidden="true" /> Financeiro</h2>
-      {!somenteLeitura && planoIntegrado && !!parcelas.length && <button type="button"
+      {!somenteLeitura && planoIntegrado && !parcelamentoInterno && !!parcelas.length && <button type="button"
         onClick={() => setEditorBlingAberto(true)} className="text-sm font-semibold text-info-ink">Reajustar parcelas</button>}
-      {!somenteLeitura && !planoIntegrado && <button type="button" title="Adicionar parcela" aria-label="Adicionar parcela"
+      {!somenteLeitura && !planoIntegrado && !parcelamentoInterno && <button type="button" title="Adicionar parcela" aria-label="Adicionar parcela"
         aria-expanded={editando === 'nova'} onClick={() => setEditando(editando === 'nova' ? null : 'nova')}
         className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted`}><Plus size={18} aria-hidden="true" /></button>}
     </header>
     {!somenteLeitura && numeroBling && <SincronizarBling key={numeroBling} cartao={cartao} abrirAjuste={() => setEditorBlingAberto(true)} />}
+    {parcelamentoInterno && <p role="status" className="text-sm text-muted">
+      {quitacaoInternaSincronizada ? 'Controle interno · quitação integral confirmada no Bling.'
+        : pago === total ? 'Controle interno · baixa integral no Bling pendente.'
+          : 'Controle interno · o Bling recebe a baixa só após a quitação das duas parcelas.'}
+    </p>}
+    {!somenteLeitura && planoIntegrado && !parcelamentoInterno && !ajusteInterno && <button type="button"
+      onClick={() => setAjusteInterno(true)} className="text-sm font-semibold text-info-ink hover:underline">Ajustar parcelas só no cartão</button>}
+    {ajusteInterno && !parcelamentoInterno && <ParcelamentoInterno cartao={cartao} vencimento={parcelas[0]?.vencimento} fechar={() => setAjusteInterno(false)} />}
     {!somenteLeitura && editorBlingAberto && <EditorPedidoQuadroModal cartao={cartao} fechar={() => setEditorBlingAberto(false)} />}
     {!somenteLeitura && editando === 'nova' && <Formulario cartao={cartao} operacao="adicionar" edicao aoSalvar={() => setEditando(null)}>
       <CamposParcela />
@@ -162,7 +194,7 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
           return <li key={parcela.id} className="space-y-1 py-2">
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
               <div className="min-w-0">
-                <p className="font-semibold">Parcela {indice + 1} · {moeda.format(parcela.centavos / 100)}</p>
+                <p className="font-semibold">{parcelamentoInterno ? (indice === 0 ? 'Entrada' : 'Restante') : `Parcela ${indice + 1}`} · {moeda.format(parcela.centavos / 100)}</p>
                 <p className="text-xs text-muted">Vence em <time dateTime={parcela.vencimento}>{parcela.vencimento.split('-').reverse().join('/')}</time></p>
               </div>
               <div className="ml-auto flex min-w-0 items-center">
@@ -182,14 +214,14 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
                   {!!comprovantes.length && <span aria-label={`${comprovantes.length} comprovante(s)`}
                     className="absolute right-0.5 top-0 rounded-sm bg-surface px-0.5 text-[10px] leading-3">{comprovantes.length}</span>}
                 </button>}
-                {parcela.baixa && !somenteLeitura && administrador && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
+                {parcela.baixa && !somenteLeitura && administrador && (!parcelamentoInterno || pago < total) && <Formulario cartao={cartao} operacao="removerPagamento" parcela={parcela.id}>
                   <Excluir rotulo={parcela.contaReceberBling ? 'Estornar recebimento' : 'Remover pagamento'} />
                 </Formulario>}
-                {integrarRecebimentos && !somenteLeitura && parcela.baixa === 'manual' && !parcela.contaReceberBling
+                {integrarRecebimentos && !parcelamentoInterno && !somenteLeitura && parcela.baixa === 'manual' && !parcela.contaReceberBling
                   && comprovantes.some(anexo => anexo.arquivoLocal) && <Formulario cartao={cartao} operacao="enviarRecebimento" parcela={parcela.id}>
                   <EnviarRecebimento />
                 </Formulario>}
-                {!somenteLeitura && !planoIntegrado && <button type="button" aria-label={`Editar parcela ${indice + 1}`} title="Editar parcela"
+                {!somenteLeitura && !planoIntegrado && !parcelamentoInterno && <button type="button" aria-label={`Editar parcela ${indice + 1}`} title="Editar parcela"
                   aria-expanded={editando === parcela.id} onClick={() => setEditando(editando === parcela.id ? null : parcela.id)}
                   className={`${iconeParcela} rounded-lg text-info-ink hover:bg-surface-muted`}><Pencil size={16} aria-hidden="true" /></button>}
                 {!parcela.baixa && !somenteLeitura && comprovantes.some(anexo => anexo.arquivoLocal) && <Formulario cartao={cartao} operacao="baixar" parcela={parcela.id}>

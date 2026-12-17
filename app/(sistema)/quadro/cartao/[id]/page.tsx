@@ -176,6 +176,8 @@ export default async function CartaoQuadro({ params, searchParams }: {
         {podeGerenciarContatos && <ContatosPedido cartao={id} contatos={contatos} />}
         <FinanceiroCartao cartao={id} parcelas={cartao.parcelas} anexos={cartao.anexos} somenteLeitura={somenteLeitura}
           administrador={usuario.role === 'ADMIN'} numeroBling={numeroBling}
+          parcelamentoInterno={Boolean(cartao.contaBlingParcelamentoInterno)}
+          quitacaoInternaSincronizada={Boolean(cartao.quitacaoInternaSincronizadaEm)}
           integrarRecebimentos={recebimentosBlingAtivos()} />
         <EtiquetasCartao cartao={id} selecionadas={cartao.etiquetas} disponiveis={etiquetas} arquivado={somenteLeitura}
           podeEditar={!origem} administrador={usuario.role === 'ADMIN'} />

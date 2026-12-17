@@ -11,7 +11,7 @@ import { idQuadro } from '@/lib/quadro';
 import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { ErroPlataforma, tokenBling } from '@/lib/integracoes/bling';
 import { gravarEditorPedidoBling, lerEditorPedidoBling } from '@/lib/integracoes/editarPedidoBling';
-import { atenderPedidoQuitadoBling, estornarRecebimentoBling, PlanoBlingIncompleto, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, reservarContaDeParcelaIgual, sincronizarBaixaBling, sincronizarPlanoDoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
+import { atenderPedidoQuitadoBling, contaUnicaParcelamentoInterno, estornarRecebimentoBling, PlanoBlingIncompleto, quitarParcelamentoInterno, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, reservarContaDeParcelaIgual, sincronizarBaixaBling, sincronizarPlanoDoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
 
 async function atualizarSituacaoQuitacao(tx: Prisma.TransactionClient, token: string, id: string) {
   try {
@@ -33,10 +33,73 @@ function lerCentavos(valor: FormDataEntryValue | null) {
   return centavos > 0 && centavos <= 2147483647 ? centavos : 0;
 }
 
+async function conferirParcelamentoInterno(tx: Prisma.TransactionClient, id: string) {
+  return tx.quadroCartao.findUniqueOrThrow({ where: { id }, select: {
+    contaBlingParcelamentoInterno: true, quitacaoInternaSincronizadaEm: true,
+  } });
+}
+
+async function sincronizarQuitacaoInterna(id: string) {
+  try {
+    return await prisma.$transaction(async tx => {
+      await bloquearFinanceiro(tx, id);
+      const plano = await conferirParcelamentoInterno(tx, id);
+      if (!plano.contaBlingParcelamentoInterno) return {};
+      if (plano.quitacaoInternaSincronizadaEm) return { mensagem: 'Quitação integral confirmada no Bling.' };
+      if (await tx.quadroParcela.count({ where: { cartaoId: id, baixa: null } })) {
+        return { mensagem: 'Parcelamento interno preservado. O Bling será atualizado após a quitação integral.' };
+      }
+      if (!recebimentosBlingAtivos()) return { aviso: 'Quitado no quadro. A sincronização com o Bling está desativada.' };
+      const confirmado = await quitarParcelamentoInterno(tx, await tokenBling(), id, plano.contaBlingParcelamentoInterno);
+      return confirmado ? { mensagem: 'Quitação integral confirmada no Bling.' } : { aviso: 'Confira as baixas do parcelamento interno.' };
+    }, { timeout: 55_000 });
+  } catch (falha) {
+    const detalhe = falha instanceof RecebimentoBlingIndisponivel ? ` ${falha.message}` : '';
+    return { aviso: `Quitado no quadro. A baixa integral no Bling está pendente.${detalhe} Use Sincronizar com Bling para tentar novamente.` };
+  } finally {
+    revalidatePath(`/quadro/cartao/${id}`);
+  }
+}
+
+export async function criarParcelamentoInterno(id: string, form: FormData) {
+  const usuario = await exigirUsuario(PERFIS_QUADRO);
+  if (!idQuadro(id) || !recebimentosBlingAtivos()) return { erro: 'Parcelamento interno indisponível.' };
+  const parcelas = ['entrada', 'saldo'].map((campo, ordem) => ({ cartaoId: id, ordem, centavos: lerCentavos(form.get(campo)),
+    vencimento: String(form.get(`${campo}Data`) ?? '') }));
+  if (parcelas.some(p => !p.centavos || !prazoValido(p.vencimento))) return { erro: 'Informe os dois valores e vencimentos.' };
+  if (parcelas[0].vencimento > parcelas[1].vencimento) return { erro: 'O vencimento da entrada deve ser anterior ou igual ao do restante.' };
+  try {
+    await prisma.$transaction(async tx => {
+      await bloquearFinanceiro(tx, id);
+      const plano = await conferirParcelamentoInterno(tx, id);
+      if (plano.contaBlingParcelamentoInterno) throw new RecebimentoBlingIndisponivel('Este cartão já tem parcelamento interno.');
+      const atuais = await tx.quadroParcela.findMany({ where: { cartaoId: id }, select: { baixa: true, contaReceberBling: true } });
+      if (atuais.some(p => p.contaReceberBling || (p.baixa && p.baixa !== 'etiqueta'))) {
+        throw new RecebimentoBlingIndisponivel('O cartão já possui uma baixa registrada. Confira o financeiro antes de ajustar.');
+      }
+      const total = parcelas.reduce((soma, p) => soma + p.centavos, 0);
+      const { idConta } = await contaUnicaParcelamentoInterno(tx, await tokenBling(), id, total, null);
+      await tx.quadroAnexo.updateMany({ where: { cartaoId: id, parcelaId: { not: null } }, data: { parcelaId: null } });
+      await tx.quadroParcela.deleteMany({ where: { cartaoId: id } });
+      await tx.quadroParcela.createMany({ data: parcelas });
+      await tx.quadroCartao.update({ where: { id }, data: { contaBlingParcelamentoInterno: idConta, parcelasEditadas: true } });
+      await aplicarEtiquetasDePagamento(tx, id);
+      await tx.quadroComentario.create({ data: { cartaoId: id, ...dadosAtividadeQuadro(usuario,
+        `Dividiu a cobrança interna em ${moeda.format(parcelas[0].centavos / 100)} de entrada e ${moeda.format(parcelas[1].centavos / 100)} de saldo.`) } });
+    }, { timeout: 55_000 });
+    revalidatePath('/quadro');
+    revalidatePath(`/quadro/cartao/${id}`);
+    return { erro: '' };
+  } catch (falha) {
+    return { erro: falha instanceof RecebimentoBlingIndisponivel ? falha.message : 'Não foi possível criar o parcelamento interno. Confira a conta no Bling.' };
+  }
+}
+
 export async function carregarEditorPedidoQuadro(id: string) {
   await exigirUsuario(PERFIS_QUADRO);
   if (!idQuadro(id)) return { erro: 'Cartão indisponível.' };
   try {
+    if ((await conferirParcelamentoInterno(prisma, id)).contaBlingParcelamentoInterno) return { erro: 'O cartão usa parcelamento interno.' };
     return { dados: await lerEditorPedidoBling(prisma, await tokenBling(), id) };
   } catch (falha) {
     return { erro: falha instanceof RecebimentoBlingIndisponivel ? falha.message : 'Não foi possível carregar o pedido do Bling.' };
@@ -77,6 +140,9 @@ export async function salvarEditorPedidoQuadro(id: string, form: FormData) {
     const token = await tokenBling();
     await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
+      if ((await conferirParcelamentoInterno(tx, id)).contaBlingParcelamentoInterno) {
+        throw new RecebimentoBlingIndisponivel('O cartão usa parcelamento interno.');
+      }
       if (!confirmarRecebimentos && await tx.quadroParcela.findFirst({ where: { cartaoId: id, baixa: { not: null } }, select: { id: true } })) {
         throw new RecebimentoBlingIndisponivel('Reabra o editor e confirme o estorno dos recebimentos.');
       }
@@ -120,9 +186,13 @@ export async function sincronizarPedidoQuadro(id: string) {
   const usuario = await exigirUsuario(PERFIS_QUADRO);
   if (!idQuadro(id)) return { erro: 'Cartão indisponível.' };
   try {
+    if ((await conferirParcelamentoInterno(prisma, id)).contaBlingParcelamentoInterno) return await sincronizarQuitacaoInterna(id);
     const token = await tokenBling();
     const resultado = await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
+      if ((await conferirParcelamentoInterno(tx, id)).contaBlingParcelamentoInterno) {
+        throw new RecebimentoBlingIndisponivel('O cartão passou a usar parcelamento interno. Sincronize novamente.');
+      }
       const dados = await sincronizarPlanoDoBling(tx, token, id, usuario.id);
       await aplicarEtiquetasDePagamento(tx, id);
       await tx.quadroComentario.create({ data: { cartaoId: id,
@@ -160,6 +230,7 @@ export async function editarParcelasQuadro(id: string, form: FormData) {
   try {
     const erro = await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
+      if ((await conferirParcelamentoInterno(tx, id)).contaBlingParcelamentoInterno) return 'O cartão usa um parcelamento interno com total vinculado ao Bling.';
       const cartao = await tx.quadroCartao.findUniqueOrThrow({ where: { id }, select: { titulo: true } });
       if (recebimentosBlingAtivos() && numeroPedido(cartao.titulo.split(/[-–—]/, 1)[0])) {
         return 'Use Reajustar parcelas para gravar o plano completo no Bling.';
@@ -217,16 +288,24 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
   if (enviarRecebimento && !ativo) return { erro: 'A sincronização de recebimentos do Bling está desativada.' };
   let situacao: { mensagem?: string; aviso?: string } = {};
   try {
-    const token = ativo && (operacao === 'baixar' || enviarRecebimento) ? await tokenBling() : null;
+    const interno = Boolean((await conferirParcelamentoInterno(prisma, id)).contaBlingParcelamentoInterno);
+    const token = !interno && ativo && (operacao === 'baixar' || enviarRecebimento) ? await tokenBling() : null;
     // Confirma o vínculo antes da baixa externa para reutilizá-lo se a resposta do Bling se perder.
     if (token && operacao === 'baixar') await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
+      if ((await conferirParcelamentoInterno(tx, id)).contaBlingParcelamentoInterno) return;
       const registro = await tx.quadroParcela.findFirst({ where: { id: parcela, cartaoId: id, baixa: null,
         contaReceberBling: null, comprovantes: { some: { arquivoLocal: true } } } });
       if (registro) await reservarContaDeParcelaIgual(tx, token, id, registro);
     }, { timeout: 35_000 });
     const erro = await prisma.$transaction(async tx => {
       await bloquearFinanceiro(tx, id);
+      const plano = await conferirParcelamentoInterno(tx, id);
+      if (Boolean(plano.contaBlingParcelamentoInterno) !== interno) return 'O parcelamento mudou. Atualize o cartão e tente novamente.';
+      if (interno && enviarRecebimento) return 'O Bling recebe a baixa integral após a quitação das duas parcelas.';
+      if (interno && operacao === 'removerPagamento' && !await tx.quadroParcela.count({ where: { cartaoId: id, baixa: null } })) {
+        return 'A cobrança já foi quitada no quadro. Confira a conta integral no Bling antes de corrigir a baixa.';
+      }
       const registro = await tx.quadroParcela.findFirst({ where: { id: parcela, cartaoId: id } });
       if (!registro) return 'Parcela indisponível.';
       if (operacao !== 'vincular') {
@@ -258,6 +337,7 @@ export async function alterarFinanceiroQuadro(id: string, form: FormData) {
       return '';
     }, { timeout: token || operacao === 'removerPagamento' ? 55_000 : 5_000 });
     if (!erro) {
+      if (interno && operacao === 'baixar') situacao = await sincronizarQuitacaoInterna(id);
       revalidatePath('/quadro');
       revalidatePath(`/quadro/cartao/${id}`);
     }
