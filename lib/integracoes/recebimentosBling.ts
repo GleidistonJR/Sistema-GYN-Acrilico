@@ -369,7 +369,7 @@ export async function contaUnicaParcelamentoInterno(tx: Prisma.TransactionClient
 
 export async function quitarParcelamentoInterno(tx: Prisma.TransactionClient, token: string, cartaoId: string, vinculo: string) {
   const parcelas = await tx.quadroParcela.findMany({ where: { cartaoId }, select: { centavos: true, baixa: true, pagoEm: true } });
-  if (parcelas.length < 2 || parcelas.some(p => !p.baixa || !p.pagoEm)) return false;
+  if (!parcelas.length || parcelas.some(p => !p.baixa || !p.pagoEm)) return false;
   const total = parcelas.reduce((soma, p) => soma + p.centavos, 0);
   const { conta, rota } = await contaUnicaParcelamentoInterno(tx, token, cartaoId, total, vinculo);
   const ultimoPagamento = Math.max(...parcelas.map(p => p.pagoEm!.getTime()));

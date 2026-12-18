@@ -66,7 +66,7 @@ export async function criarParcelamentoInterno(id: string, form: FormData) {
   if (!idQuadro(id) || !recebimentosBlingAtivos()) return { erro: 'Parcelamento interno indisponível.' };
   const valores = form.getAll('valor');
   const datas = form.getAll('vencimento');
-  if (valores.length < 2 || valores.length > 24 || valores.length !== datas.length) return { erro: 'Informe de 2 a 24 parcelas.' };
+  if (valores.length < 1 || valores.length > 24 || valores.length !== datas.length) return { erro: 'Informe de 1 a 24 parcelas.' };
   const parcelas = valores.map((valor, ordem) => ({ cartaoId: id, ordem, centavos: lerCentavos(valor), vencimento: String(datas[ordem]) }));
   if (parcelas.some(p => !p.centavos || !prazoValido(p.vencimento))) return { erro: 'Informe um valor positivo e o vencimento de cada parcela.' };
   if (parcelas.some((p, i) => i > 0 && p.vencimento < parcelas[i - 1].vencimento)) return { erro: 'Organize os vencimentos da primeira até a última parcela.' };

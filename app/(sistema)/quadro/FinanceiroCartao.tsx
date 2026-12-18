@@ -174,7 +174,7 @@ export default function FinanceiroCartao({ cartao, parcelas, anexos, somenteLeit
           return <li key={parcela.id} className="space-y-1 py-2">
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
               <div className="min-w-0">
-                <p className="font-semibold">{parcelamentoInterno && indice === 0 ? 'Entrada' : `Parcela ${indice + 1}`} · {moeda.format(parcela.centavos / 100)}</p>
+                <p className="font-semibold">{parcelamentoInterno && parcelas.length === 1 ? 'Pagamento único' : parcelamentoInterno && indice === 0 ? 'Entrada' : `Parcela ${indice + 1}`} · {moeda.format(parcela.centavos / 100)}</p>
                 <p className="text-xs text-muted">Vence em <time dateTime={parcela.vencimento}>{parcela.vencimento.split('-').reverse().join('/')}</time></p>
               </div>
               <div className="ml-auto flex min-w-0 items-center">

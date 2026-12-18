@@ -18,9 +18,10 @@ function Formulario({ cartao, total, anteriores, fechar, pendenteRef }: {
   cartao: string; total: number; anteriores: Parcela[]; fechar: () => void; pendenteRef: React.RefObject<boolean>;
 }) {
   const hoje = dataEntregaQuadro.format(new Date());
-  const [linhas, setLinhas] = useState<Linha[]>(() => anteriores.length >= 2
+  const [linhas, setLinhas] = useState<Linha[]>(() => anteriores.length > 0
     ? anteriores.map((p, chave) => ({ chave, valor: textoValor(p.centavos), vencimento: p.vencimento, dias: '' }))
-    : [{ chave: 0, valor: textoValor(Math.ceil(total / 2)), vencimento: hoje, dias: '' },
+    : total === 1 ? [{ chave: 0, valor: textoValor(total), vencimento: hoje, dias: '' }]
+      : [{ chave: 0, valor: textoValor(Math.ceil(total / 2)), vencimento: hoje, dias: '' },
       { chave: 1, valor: '', vencimento: '', dias: '' }]);
   const sequencia = useRef(linhas.length);
   const [estado, salvar, pendente] = useActionState(async (_: { erro: string }, form: FormData) => {
@@ -49,15 +50,15 @@ function Formulario({ cartao, total, anteriores, fechar, pendenteRef }: {
     <fieldset disabled={pendente} className="space-y-3 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-soft px-3 py-2 text-sm">
         <span>Total do pedido <strong>{moeda.format(total / 100)}</strong></span>
-        <span>{linhas.length} parcelas</span>
+        <span>{linhas.length} {linhas.length === 1 ? 'parcela' : 'parcelas'}</span>
       </div>
       <p className="text-sm text-muted">A última parcela completa o total automaticamente. O Bling recebe uma única baixa quando todas as parcelas forem pagas.</p>
       {linhas.map((linha, indice) => {
         const ultima = indice === linhas.length - 1;
         return <div key={linha.chave} className="grid grid-cols-2 items-end gap-2 rounded-xl border border-line p-3 sm:grid-cols-[1fr_1.25fr_1fr]">
           <div className="col-span-full flex items-center justify-between gap-2">
-            <strong className="text-sm">{indice === 0 ? 'Entrada' : `Parcela ${indice + 1}`}</strong>
-            {linhas.length > 2 && <button type="button" aria-label={`Remover parcela ${indice + 1}`} title="Remover parcela"
+            <strong className="text-sm">{linhas.length === 1 ? 'Pagamento único' : indice === 0 ? 'Entrada' : `Parcela ${indice + 1}`}</strong>
+            {linhas.length > 1 && <button type="button" aria-label={`Remover parcela ${indice + 1}`} title="Remover parcela"
               className="rounded-md p-1 text-danger-ink hover:bg-danger-soft" onClick={() => setLinhas(atuais => atuais.filter(p => p.chave !== linha.chave))}><Trash2 size={16} aria-hidden="true" /></button>}
           </div>
           <label className="grid min-w-0 gap-1 text-xs">{ultima ? 'Saldo automático (R$)' : 'Valor (R$)'}
@@ -118,9 +119,9 @@ export default function ParcelamentoInternoModal({ cartao, anteriores, fechar }:
       <button type="button" aria-label="Fechar" className={botao} onClick={cancelar}><X size={18} aria-hidden="true" /></button>
     </header>
     {!consulta && <p role="status" className="p-4 text-sm text-muted">Consultando o total no Bling…</p>}
-    {consulta?.total !== undefined && consulta.total >= 2 && <Formulario cartao={cartao} total={consulta.total} anteriores={anteriores} fechar={fechar} pendenteRef={pendente} />}
-    {consulta && (consulta.total === undefined || consulta.total < 2) && <div className="space-y-2 p-4 text-sm">
-      <p role="alert" className="text-danger-ink">{consulta.erro ?? 'O total do pedido é insuficiente para dividir em parcelas.'}</p>
+    {consulta?.total !== undefined && consulta.total > 0 && <Formulario cartao={cartao} total={consulta.total} anteriores={anteriores} fechar={fechar} pendenteRef={pendente} />}
+    {consulta && (consulta.total === undefined || consulta.total <= 0) && <div className="space-y-2 p-4 text-sm">
+      <p role="alert" className="text-danger-ink">{consulta.erro ?? 'O pedido precisa ter um total positivo.'}</p>
       <button type="button" className={botao} onClick={() => { setConsulta(undefined); setTentativa(n => n + 1); }}>Tentar novamente</button>
     </div>}
   </dialog>;
