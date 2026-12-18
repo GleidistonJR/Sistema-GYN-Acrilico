@@ -17,7 +17,6 @@ export async function arquivarEntreguesQuitados() {
           WHERE r."A" = c.id AND (e.chave = ${etiquetaTotal} OR lower(btrim(e.nome)) = ${etiquetaTotal})
         )
         AND NOT EXISTS (SELECT 1 FROM "QuadroParcela" p WHERE p."cartaoId" = c.id AND p.baixa IS NULL)
-        AND (c."contaBlingParcelamentoInterno" IS NULL OR c."quitacaoInternaSincronizadaEm" IS NOT NULL)
     `;
     const selecionadas = await tx.$queryRaw<{ id: string }[]>`
       SELECT c.id ${candidatas}

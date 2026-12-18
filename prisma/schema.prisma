@@ -42,6 +42,7 @@ model QuadroCartao {
   parcelas    QuadroParcela[]
   financeiroConsultadoEm DateTime?
   parcelasEditadas Boolean @default(false)
+  parcelamentoInterno Boolean @default(false)
   contaBlingParcelamentoInterno String? @unique
   quitacaoInternaSincronizadaEm DateTime?
   etiquetas   QuadroEtiqueta[]
