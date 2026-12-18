@@ -295,12 +295,21 @@ async function localizarConta(tx: Prisma.TransactionClient, token: string, carta
   return { conta, rota, idConta };
 }
 
+async function cartaoComContaInterna(tx: Prisma.TransactionClient, idConta: string) {
+  return tx.quadroCartao.findFirst({ where: { OR: [
+    { contaBlingParcelamentoInterno: idConta },
+    { contaBlingParcelamentoInterno: { startsWith: idConta + ',' } },
+    { contaBlingParcelamentoInterno: { endsWith: ',' + idConta } },
+    { contaBlingParcelamentoInterno: { contains: ',' + idConta + ',' } },
+  ] }, select: { id: true } });
+}
+
 export async function reservarContaDeParcelaIgual(tx: Prisma.TransactionClient, token: string, cartaoId: string,
   parcela: Parcela & { id: string }) {
   if (parcela.contaReceberBling || await tx.quadroParcela.count({ where: { cartaoId, vencimento: parcela.vencimento,
     centavos: parcela.centavos, formaBling: parcela.formaBling } }) <= 1) return;
   const { conta, idConta } = await localizarConta(tx, token, cartaoId, parcela, { bloquear: true, validarTotal: true });
-  if (await tx.quadroCartao.findUnique({ where: { contaBlingParcelamentoInterno: idConta }, select: { id: true } })) {
+  if (await cartaoComContaInterna(tx, idConta)) {
     throw new RecebimentoBlingIndisponivel('Esta conta é controlada por um parcelamento interno.');
   }
   if (conta.situacao !== 1 || cents(conta.saldo) !== parcela.centavos || conta.borderos?.length !== 0) {
@@ -314,7 +323,7 @@ export async function reservarContaDeParcelaIgual(tx: Prisma.TransactionClient, 
 
 export async function sincronizarBaixaBling(tx: Prisma.TransactionClient, token: string, cartaoId: string, parcela: Parcela & { id: string; pagoEm: Date | null }) {
   const { conta, rota, idConta } = await localizarConta(tx, token, cartaoId, parcela, { bloquear: true, validarTotal: true });
-  if (await tx.quadroCartao.findUnique({ where: { contaBlingParcelamentoInterno: idConta }, select: { id: true } })) {
+  if (await cartaoComContaInterna(tx, idConta)) {
     throw new RecebimentoBlingIndisponivel('Esta conta é controlada por um parcelamento interno.');
   }
   if (await tx.quadroParcela.findFirst({ where: { contaReceberBling: idConta, id: { not: parcela.id } }, select: { id: true } })) {
@@ -344,36 +353,58 @@ async function baixarContaIntegral(token: string, cartaoId: string, conta: Conta
   }
 }
 
-export async function contaUnicaParcelamentoInterno(tx: Prisma.TransactionClient, token: string, cartaoId: string, total: number,
+export async function contasParcelamentoInterno(tx: Prisma.TransactionClient, token: string, cartaoId: string, total: number,
   vinculo: string | null, exigirEmAberto = !vinculo) {
   const pedido = await localizarPedido(tx, token, cartaoId);
-  const parcela = pedido.parcelas?.[0];
-  if (pedido.situacao?.valor === 2 || pedido.parcelas?.length !== 1 || !parcela || !idValido(parcela.formaPagamento?.id)
-    || cents(parcela.valor) !== total || cents(pedido.total) !== total) {
-    throw new RecebimentoBlingIndisponivel('O Bling precisa ter uma parcela única com o valor total do pedido.');
+  if (pedido.situacao?.valor === 2 || !planoValido(pedido) || cents(pedido.total) !== total) {
+    throw new RecebimentoBlingIndisponivel('As parcelas do Bling precisam somar o valor total do pedido.');
   }
   const contas = await lerContasDoPedido(token, pedido);
-  if (contas.length !== 1 || !idValido(contas[0].id) || (vinculo && vinculo !== String(contas[0].id))) {
-    throw new RecebimentoBlingIndisponivel('Confira se existe uma única conta lançada e vinculada ao pedido no Bling.');
+  const ids = contas.map(c => String(c.id)).sort();
+  const idConta = ids.join(',');
+  const chaveConta = (c: Conta) => chavePlano({
+    vencimento: c.vencimento, centavos: cents(c.valor), formaBling: String(c.formaPagamento?.id),
+  });
+  const plano = pedido.parcelas!.map(p => chavePlano({
+    vencimento: p.dataVencimento, centavos: cents(p.valor), formaBling: String(p.formaPagamento?.id),
+  })).sort();
+  if (contas.some(c => !idValido(c.id)) || new Set(ids).size !== ids.length
+    || JSON.stringify(contas.map(chaveConta).sort()) !== JSON.stringify(plano)
+    || (vinculo && vinculo !== idConta)) {
+    throw new RecebimentoBlingIndisponivel('Confira se todas as contas do pedido estão lançadas e correspondem às parcelas do Bling.');
   }
-  const dados = await localizarConta(tx, token, cartaoId, { centavos: total, vencimento: parcela.dataVencimento,
-    formaBling: String(parcela.formaPagamento.id), contaReceberBling: String(contas[0].id) }, { bloquear: true, pedido });
-  if (await tx.quadroParcela.findFirst({ where: { contaReceberBling: dados.idConta }, select: { id: true } })) {
-    throw new RecebimentoBlingIndisponivel('Esta conta já tem um vínculo de pagamento no quadro.');
+  const dados = [];
+  for (const id of ids) {
+    const anterior = contas.find(c => String(c.id) === id)!;
+    const item = await localizarConta(tx, token, cartaoId, { centavos: cents(anterior.valor), vencimento: anterior.vencimento,
+      formaBling: String(anterior.formaPagamento?.id), contaReceberBling: id }, { bloquear: true, pedido });
+    const outro = await cartaoComContaInterna(tx, id);
+    if ((outro && outro.id !== cartaoId) || await tx.quadroParcela.findFirst({ where: { contaReceberBling: id }, select: { id: true } })) {
+      throw new RecebimentoBlingIndisponivel('Uma das contas já tem um vínculo de pagamento no quadro.');
+    }
+    const conta = item.conta;
+    const aberta = conta.situacao === 1 && cents(conta.saldo) === cents(conta.valor) && conta.borderos?.length === 0;
+    const quitada = conta.situacao === 2 && cents(conta.saldo) === 0 && Boolean(conta.borderos?.length);
+    if (!aberta && (exigirEmAberto || !quitada)) {
+      throw new RecebimentoBlingIndisponivel('Confira as movimentações das contas do Bling antes de ajustar ou quitar o parcelamento interno.');
+    }
+    if (aberta && !exigirEmAberto && (!idValido(conta.portador?.id) || !idValido(conta.categoria?.id))) {
+      throw new RecebimentoBlingIndisponivel('Configure o portador e a categoria das contas a receber no Bling.');
+    }
+    dados.push(item);
   }
-  if (exigirEmAberto && (dados.conta.situacao !== 1 || cents(dados.conta.saldo) !== total || dados.conta.borderos?.length !== 0)) {
-    throw new RecebimentoBlingIndisponivel('A conta única do Bling precisa estar integralmente em aberto para ativar o ajuste interno.');
-  }
-  return dados;
+  return { idConta, dados };
 }
 
 export async function quitarParcelamentoInterno(tx: Prisma.TransactionClient, token: string, cartaoId: string, vinculo: string) {
   const parcelas = await tx.quadroParcela.findMany({ where: { cartaoId }, select: { centavos: true, baixa: true, pagoEm: true } });
   if (!parcelas.length || parcelas.some(p => !p.baixa || !p.pagoEm)) return false;
   const total = parcelas.reduce((soma, p) => soma + p.centavos, 0);
-  const { conta, rota } = await contaUnicaParcelamentoInterno(tx, token, cartaoId, total, vinculo);
+  const { dados } = await contasParcelamentoInterno(tx, token, cartaoId, total, vinculo);
   const ultimoPagamento = Math.max(...parcelas.map(p => p.pagoEm!.getTime()));
-  await baixarContaIntegral(token, cartaoId, conta, rota, total, new Date(ultimoPagamento));
+  for (const { conta, rota } of dados) {
+    await baixarContaIntegral(token, cartaoId, conta, rota, cents(conta.valor), new Date(ultimoPagamento));
+  }
   await tx.quadroCartao.update({ where: { id: cartaoId }, data: { quitacaoInternaSincronizadaEm: new Date() } });
   return true;
 }

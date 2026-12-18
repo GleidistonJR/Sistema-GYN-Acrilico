@@ -52,7 +52,7 @@ function Formulario({ cartao, total, anteriores, fechar, pendenteRef }: {
         <span>Total do pedido <strong>{moeda.format(total / 100)}</strong></span>
         <span>{linhas.length} {linhas.length === 1 ? 'parcela' : 'parcelas'}</span>
       </div>
-      <p className="text-sm text-muted">A última parcela completa o total automaticamente. O Bling recebe uma única baixa quando todas as parcelas forem pagas.</p>
+      <p className="text-sm text-muted">A última parcela completa o total automaticamente. Quando todas as parcelas internas forem pagas, o sistema quitará as contas correspondentes no Bling.</p>
       {linhas.map((linha, indice) => {
         const ultima = indice === linhas.length - 1;
         return <div key={linha.chave} className="grid grid-cols-2 items-end gap-2 rounded-xl border border-line p-3 sm:grid-cols-[1fr_1.25fr_1fr]">

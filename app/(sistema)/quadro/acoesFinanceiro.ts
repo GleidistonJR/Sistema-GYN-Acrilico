@@ -11,7 +11,7 @@ import { idQuadro } from '@/lib/quadro';
 import { numeroPedido } from '@/lib/integracoes/pedidosCliente.mjs';
 import { ErroPlataforma, tokenBling } from '@/lib/integracoes/bling';
 import { gravarEditorPedidoBling, lerEditorPedidoBling } from '@/lib/integracoes/editarPedidoBling';
-import { atenderPedidoQuitadoBling, contaUnicaParcelamentoInterno, estornarRecebimentoBling, PlanoBlingIncompleto, quitarParcelamentoInterno, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, reservarContaDeParcelaIgual, sincronizarBaixaBling, sincronizarPlanoDoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
+import { atenderPedidoQuitadoBling, contasParcelamentoInterno, estornarRecebimentoBling, PlanoBlingIncompleto, quitarParcelamentoInterno, RecebimentoBlingIndisponivel, recebimentosBlingAtivos, reservarContaDeParcelaIgual, sincronizarBaixaBling, sincronizarPlanoDoBling, totalPedidoBling } from '@/lib/integracoes/recebimentosBling';
 
 async function atualizarSituacaoQuitacao(tx: Prisma.TransactionClient, token: string, id: string) {
   try {
@@ -82,7 +82,7 @@ export async function criarParcelamentoInterno(id: string, form: FormData) {
         throw new RecebimentoBlingIndisponivel('O cartão já possui uma baixa registrada. Confira o financeiro antes de ajustar.');
       }
       const total = parcelas.reduce((soma, p) => soma + p.centavos, 0);
-      const { idConta } = await contaUnicaParcelamentoInterno(tx, await tokenBling(), id, total, plano.contaBlingParcelamentoInterno, true);
+      const { idConta } = await contasParcelamentoInterno(tx, await tokenBling(), id, total, plano.contaBlingParcelamentoInterno, true);
       await tx.quadroAnexo.updateMany({ where: { cartaoId: id, parcelaId: { not: null } }, data: { parcelaId: null } });
       await tx.quadroParcela.deleteMany({ where: { cartaoId: id } });
       await tx.quadroParcela.createMany({ data: parcelas });
