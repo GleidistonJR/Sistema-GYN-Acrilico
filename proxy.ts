@@ -8,6 +8,7 @@ const regrasDeAcesso: { rota: string; rolesPermitidas: readonly string[] }[] = [
   { rota: '/orcamentos', rolesPermitidas: PERFIS_COMERCIAIS },
   { rota: '/quadro', rolesPermitidas: PERFIS_QUADRO },
   { rota: '/atendimento/conexao', rolesPermitidas: ['ADMIN'] },
+  { rota: '/atendimento/mensagens-automaticas', rolesPermitidas: ['ADMIN'] },
   { rota: '/atendimento', rolesPermitidas: PERFIS_ATENDIMENTO },
   { rota: '/chat-interno', rolesPermitidas: PERFIS_CHAT_INTERNO },
   { rota: '/produtos', rolesPermitidas: PERFIS_COMERCIAIS },

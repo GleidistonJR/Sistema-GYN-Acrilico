@@ -23,7 +23,7 @@ const menuCabecalho = 'absolute top-full z-20 mt-2 w-60 max-w-[calc(100vw-2rem)]
 type Operador = { id: string; nome: string };
 
 type Mensagem = { id: string; texto: string; tipo: string; direcao: string; status: string; erro: string | null; enviadoEm: string;
-  externaId: string | null; autorId: string | null; citacao: { externaId: string | null; texto: string; tipo: string; direcao: string | null } | null;
+  externaId: string | null; autorId: string | null; regraAutomaticaId?: string | null; citacao: { externaId: string | null; texto: string; tipo: string; direcao: string | null } | null;
   autor: { colaborador: { nome: string } | null } | null; midia: { nome: string; mimeType: string; preparadaEm: string | null; tamanho?: number | null } | null;
 };
 const status: Record<string, string> = { PENDENTE: 'Na fila', ENVIANDO: 'Enviando…', ENVIADA: 'Enviada', ENTREGUE: 'Entregue ✓✓', LIDA: 'Lida ✓✓', FALHOU: 'Falha', INCERTO: 'Sem confirmação', RECEBIDA: 'Recebida' };
@@ -648,7 +648,7 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           {apagando === m.id && <p role="status" className="text-xs text-muted">Apagando no WhatsApp…</p>}
           {m.erro && <p className="mt-2 max-w-sm text-xs text-warning-ink">{m.erro}</p>}
           <div className="mt-2 flex flex-wrap justify-end gap-2 text-[11px] text-muted"><time>{new Date(m.enviadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</time>
-            {m.direcao === 'SAIDA' && <span className={m.status === 'LIDA' ? 'text-info-ink' : m.status === 'FALHOU' || m.status === 'INCERTO' ? 'text-warning-ink' : ''}>{m.autor?.colaborador?.nome ? m.autor.colaborador.nome + ' · ' : ''}{status[m.status] || m.status}</span>}</div>
+            {m.direcao === 'SAIDA' && <span className={m.status === 'LIDA' ? 'text-info-ink' : m.status === 'FALHOU' || m.status === 'INCERTO' ? 'text-warning-ink' : ''}>{m.regraAutomaticaId ? 'Resposta automática · ' : m.autor?.colaborador?.nome ? m.autor.colaborador.nome + ' · ' : ''}{status[m.status] || m.status}</span>}</div>
         </div>
       </article>;
         return m.midia ? <BaixarAnexo key={m.id} url={`/api/atendimento/midia/${m.id}`} nome={m.midia.nome} direto>{renderMensagem}</BaixarAnexo> : renderMensagem();

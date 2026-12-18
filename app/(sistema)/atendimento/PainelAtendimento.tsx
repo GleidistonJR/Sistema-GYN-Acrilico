@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Search, Plus, UserRound, MessageCircle, Tags, Settings2, X, ChevronDown, MoreVertical, GripVertical, Pin, PinOff } from 'lucide-react';
+import { Search, Plus, UserRound, MessageCircle, Tags, Settings2, X, ChevronDown, MoreVertical, GripVertical, Pin, PinOff, Bot } from 'lucide-react';
 import Formulario from './Formulario';
 import GerenciarEtiquetas from './GerenciarEtiquetas';
 import EtiquetasCliente from './EtiquetasCliente';
@@ -515,7 +515,7 @@ export default function PainelAtendimento({ usuario, etiquetas: etiquetasIniciai
           {erroMais && <button type="button" onClick={() => void carregar(true)} className="w-full p-4 text-sm text-info-ink">Tentar carregar mais conversas</button>}
         </div>}
       </div>
-      {usuario.role === 'ADMIN' && <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-line px-4 text-muted"><button onClick={() => setModal('etiqueta')} aria-label="Gerenciar etiquetas" title="Gerenciar etiquetas" className="rounded p-2 hover:bg-foreground/5"><Tags size={18} /></button><Link href="/atendimento/conexao" aria-label="Conexão WhatsApp" title="Conexão WhatsApp" className="rounded p-2 hover:bg-foreground/5"><Settings2 size={18} /></Link></div>}
+      {usuario.role === 'ADMIN' && <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-line px-4 text-muted"><Link href="/atendimento/mensagens-automaticas" aria-label="Mensagens automáticas" title="Mensagens automáticas" className="rounded p-2 hover:bg-foreground/5"><Bot size={18} /></Link><button onClick={() => setModal('etiqueta')} aria-label="Gerenciar etiquetas" title="Gerenciar etiquetas" className="rounded p-2 hover:bg-foreground/5"><Tags size={18} /></button><Link href="/atendimento/conexao" aria-label="Conexão WhatsApp" title="Conexão WhatsApp" className="rounded p-2 hover:bg-foreground/5"><Settings2 size={18} /></Link></div>}
     </aside>
     <main className={`${painelComercial ? 'hidden lg:flex' : selecionado ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>
       {selecionado ? <Conversa key={selecionado.id} cliente={selecionado} fotoUrl={fotos[selecionado.id]} usuario={usuario}
