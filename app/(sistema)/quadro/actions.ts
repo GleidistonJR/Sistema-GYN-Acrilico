@@ -308,6 +308,7 @@ export async function atualizarQuadro(_anterior: { erro?: string }, form: FormDa
       }))?.origemTrello : null;
       if (origem && operacao !== 'conclusao') await atualizarVinculado(form, id, origem, usuario.colaborador?.nome || usuario.apelido || usuario.email, usuario.role === 'ADMIN');
       else await prisma.$transaction(async tx => {
+        if (operacao === 'espelhar') await tx.$queryRaw`SELECT id FROM "QuadroCartao" WHERE id = ${id}::uuid FOR UPDATE`;
         const cartao = await tx.quadroCartao.findUnique({ where: { id }, select: {
           colunaId: true, excluidoEm: true, arquivadoEm: true, entregaEm: true, coluna: { select: { nome: true } },
         } });
