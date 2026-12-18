@@ -35,8 +35,8 @@ export async function processarRespostasAutomaticas() {
       const [regra] = escolhida ? await tx.$queryRaw<RegraRespostaAutomatica[]>`
         SELECT * FROM "RegraRespostaAutomatica" WHERE id = ${escolhida.id} FOR SHARE
       ` : [];
-      const [cliente] = await tx.$queryRaw<{ id: string; conversaExcluidaEm: Date | null }[]>`
-        SELECT id, "conversaExcluidaEm" FROM "Cliente" WHERE id = ${mensagem.clienteId} FOR UPDATE
+      const [cliente] = await tx.$queryRaw<{ id: string; conversaExcluidaEm: Date | null; respostasAutomaticasAtivas: boolean; respostasAutomaticasAlteradasEm: Date | null }[]>`
+        SELECT id, "conversaExcluidaEm", "respostasAutomaticasAtivas", "respostasAutomaticasAlteradasEm" FROM "Cliente" WHERE id = ${mensagem.clienteId} FOR UPDATE
       `;
       if (!cliente) return false;
       const atual = await tx.mensagemWhatsApp.updateMany({
@@ -44,6 +44,7 @@ export async function processarRespostasAutomaticas() {
         data: { respostaAutomaticaProcessadaEm: momento },
       });
       if (!atual.count || (cliente.conversaExcluidaEm && mensagem.enviadoEm <= cliente.conversaExcluidaEm)) return false;
+      if (!cliente.respostasAutomaticasAtivas || (cliente.respostasAutomaticasAlteradasEm && mensagem.enviadoEm <= cliente.respostasAutomaticasAlteradasEm)) return false;
       if (!escolhida || !regra?.ativa || regra.atualizadoEm.getTime() !== escolhida.atualizadoEm.getTime()) return false;
       if (await tx.mensagemWhatsApp.findFirst({
         where: { conta, clienteId: cliente.id, direcao: 'SAIDA', status: { notIn: ['APAGADA', 'FALHOU'] },

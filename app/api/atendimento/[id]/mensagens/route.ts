@@ -35,7 +35,8 @@ export async function GET(request: Request, { params }: Contexto) {
   const antes = new URL(request.url).searchParams.get('antes');
   const podeEnviar = true; // Todos os operadores com acesso podem responder, inclusive na fila.
   if (!antes && new URL(request.url).searchParams.get('versao') === acesso.cliente.versaoMensagens.toString()) {
-    return new Response(null, { status: 304, headers: { ...privado, 'X-Pode-Enviar': String(podeEnviar) } });
+    return new Response(null, { status: 304, headers: { ...privado, 'X-Pode-Enviar': String(podeEnviar),
+      'X-Respostas-Automaticas': String(acesso.cliente.respostasAutomaticasAtivas), 'X-Versao-Mensagens': acesso.cliente.versaoMensagens.toString() } });
   }
   const cursor = antes ? await prisma.mensagemWhatsApp.findFirst({ where: { id: antes, clienteId: id }, select: { id: true, enviadoEm: true } }) : null;
   if (antes && !cursor) return json({ erro: 'Página inválida.' }, 400);
@@ -43,7 +44,7 @@ export async function GET(request: Request, { params }: Contexto) {
     ...(cursor ? { OR: [{ enviadoEm: { lt: cursor.enviadoEm } }, { enviadoEm: cursor.enviadoEm, id: { lt: cursor.id } }] } : {}),
   }, orderBy: [{ enviadoEm: 'desc' }, { id: 'desc' }], take: 101, select: selecao });
   return json({ mensagens: mensagens.slice(0, 100).reverse(), temAnteriores: mensagens.length > 100,
-    podeEnviar, versaoEntrada: acesso.cliente.versaoEntrada.toString(), versaoMensagens: acesso.cliente.versaoMensagens.toString(),
+    podeEnviar, respostasAutomaticasAtivas: acesso.cliente.respostasAutomaticasAtivas, versaoEntrada: acesso.cliente.versaoEntrada.toString(), versaoMensagens: acesso.cliente.versaoMensagens.toString(),
   });
 }
 

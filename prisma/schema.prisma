@@ -354,6 +354,8 @@ model Cliente {
   foto FotoContato?
   ultimaMensagemEm DateTime?
   conversaExcluidaEm DateTime?
+  respostasAutomaticasAtivas Boolean @default(true)
+  respostasAutomaticasAlteradasEm DateTime?
   versaoEntradaExcluida BigInt @default(0)
   versaoEntrada BigInt @default(0)
   versaoMensagens BigInt @default(0)

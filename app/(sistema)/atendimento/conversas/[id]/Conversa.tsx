@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Calculator, ChevronDown, Download, Forward, History, Menu, ShoppingCart, UserPlus, UserMinus, Paperclip, Send, RefreshCw, MoreVertical, Reply, Trash2, Tags, X } from 'lucide-react';
+import { ArrowLeft, Bot, BotOff, Calculator, ChevronDown, Download, Forward, History, Menu, ShoppingCart, UserPlus, UserMinus, Paperclip, Send, RefreshCw, MoreVertical, Reply, Trash2, Tags, X } from 'lucide-react';
 import HistoricoPedidos from './HistoricoPedidos';
 import BaixarAnexo from '../../../BaixarAnexo';
 import AvatarContato from '../../AvatarContato';
@@ -109,6 +109,10 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
   const [carregando, setCarregando] = useState(true);
   const [anteriores, setAnteriores] = useState(false);
   const [erro, setErro] = useState('');
+  const [automacaoAtiva, setAutomacaoAtiva] = useState<boolean | null>(null);
+  const [alterandoAutomacao, setAlterandoAutomacao] = useState(false);
+  const automacaoVersao = useRef(BigInt(0));
+  const automacaoPendente = useRef(false);
   const [aviso, setAviso] = useState('');
   const [sincronizando, setSincronizando] = useState(false);
   const pedido = useRef<string | null>(null);
@@ -121,6 +125,27 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
   const lidaAte = useRef('0');
   const marcando = useRef(false);
   const base = `/api/atendimento/${cliente.id}`;
+
+  async function alternarAutomacao() {
+    if (automacaoAtiva === null || automacaoPendente.current) return;
+    automacaoPendente.current = true;
+    setAlterandoAutomacao(true);
+    setErro('');
+    try {
+      const resposta = await fetch(`${base}/detalhes`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respostasAutomaticasAtivas: !automacaoAtiva }) });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.erro || 'Não foi possível alterar as respostas automáticas.');
+      automacaoVersao.current = BigInt(dados.versaoMensagens);
+      setAutomacaoAtiva(dados.respostasAutomaticasAtivas);
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Não foi possível alterar as respostas automáticas.');
+    } finally {
+      automacaoPendente.current = false;
+      setAlterandoAutomacao(false);
+      window.dispatchEvent(new Event('atendimento:atualizar'));
+    }
+  }
 
   async function apagarParaTodos(mensagem: Mensagem) {
     if (apagando || !window.confirm('Apagar esta mensagem para todos no WhatsApp?')) return;
@@ -185,7 +210,15 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
     if (emContexto.current) return;
     const query = antes ? '?antes=' + encodeURIComponent(antes) : versao.current ? '?versao=' + versao.current : '';
     const resposta = await fetch(`${base}/mensagens${query}`, { cache: 'no-store', signal });
-    if (resposta.status === 304) { setPodeEnviar(true); return; }
+    if (resposta.status === 304) {
+      const atual = resposta.headers.get('X-Respostas-Automaticas');
+      const versaoAtual = resposta.headers.get('X-Versao-Mensagens');
+      if (!automacaoPendente.current && atual !== null && versaoAtual && BigInt(versaoAtual) >= automacaoVersao.current) {
+        automacaoVersao.current = BigInt(versaoAtual);
+        setAutomacaoAtiva(atual === 'true');
+      }
+      setPodeEnviar(true); return;
+    }
     const dados = await resposta.json();
     if (!resposta.ok) {
       if (resposta.status === 403) { setMensagens([]); setPodeEnviar(false); }
@@ -193,6 +226,10 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
     }
     if (signal?.aborted || emContexto.current) return;
     if (!antes && versao.current && BigInt(dados.versaoMensagens) < BigInt(versao.current)) return;
+    if (!antes && !automacaoPendente.current && BigInt(dados.versaoMensagens) >= automacaoVersao.current) {
+      automacaoVersao.current = BigInt(dados.versaoMensagens);
+      setAutomacaoAtiva(dados.respostasAutomaticasAtivas);
+    }
     if (!antes) { versao.current = dados.versaoMensagens; versaoEntrada.current = dados.versaoEntrada; }
     setPodeEnviar(dados.podeEnviar);
     setMensagens(atuais => {
@@ -501,6 +538,13 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           </div>}
         </div>
       </div>
+      <button type="button" onClick={alternarAutomacao} disabled={automacaoAtiva === null || alterandoAutomacao}
+        aria-label={automacaoAtiva ? 'Desativar respostas automáticas deste cliente' : 'Ativar respostas automáticas deste cliente'}
+        title={automacaoAtiva === null ? 'Consultando automação' : automacaoAtiva ? 'Respostas automáticas ativadas — clique para desativar' : 'Respostas automáticas desativadas — clique para ativar'}
+        aria-pressed={automacaoAtiva ?? false}
+        className={`grid size-11 shrink-0 place-items-center rounded-lg border border-line md:hidden disabled:opacity-50 ${automacaoAtiva ? 'bg-success-soft text-success-ink' : 'text-muted hover:bg-surface-muted'}`}>
+        {automacaoAtiva ? <Bot size={20} /> : <BotOff size={20} />}
+      </button>
       <button type="button" onClick={() => dialogoAcoes.current?.showModal()} aria-label="Ações da conversa" aria-haspopup="dialog"
         className="grid size-11 shrink-0 place-items-center rounded-lg text-secondary hover:bg-surface-muted md:hidden"><MoreVertical size={21} /></button>
       <div className="ml-auto hidden min-w-0 flex-wrap items-center justify-end gap-1 md:flex">
@@ -545,6 +589,12 @@ export default function Conversa({ cliente, fotoUrl, usuario, operadores, onVolt
           </ul>
           {operadores.length === 0 && <p className="text-sm text-muted">Nenhum outro responsável disponível.</p>}
         </div>}
+        <button type="button" onClick={alternarAutomacao} disabled={automacaoAtiva === null || alterandoAutomacao}
+          aria-label={automacaoAtiva ? 'Desativar respostas automáticas deste cliente' : 'Ativar respostas automáticas deste cliente'}
+          aria-pressed={automacaoAtiva ?? false} title={automacaoAtiva === null ? 'Consultando automação' : automacaoAtiva ? 'Respostas automáticas ativadas — clique para desativar' : 'Respostas automáticas desativadas — clique para ativar'}
+          className={`flex items-center gap-1 rounded-lg border border-line p-2 disabled:opacity-50 ${automacaoAtiva ? 'bg-success-soft text-success-ink' : 'text-muted hover:bg-surface-muted'}`}>
+          {automacaoAtiva ? <Bot size={18} /> : <BotOff size={18} />}<span className="hidden text-xs xl:inline">{automacaoAtiva === null || alterandoAutomacao ? 'Aguarde…' : automacaoAtiva ? 'Automação ativa' : 'Automação desativada'}</span>
+        </button>
         <button onClick={sincronizar} disabled={sincronizando} aria-label="Sincronizar histórico" className="rounded-full p-2 text-secondary hover:bg-foreground/5 disabled:opacity-50" title="Buscar histórico recente no WhatsApp"><RefreshCw size={18} className={sincronizando ? 'animate-spin' : ''} /></button>
         <button onClick={onDetalhes} aria-label="Organizar cliente" title="Organizar cliente" className="rounded-full p-2 text-secondary hover:bg-foreground/5"><MoreVertical size={20} /></button>
       </div>
